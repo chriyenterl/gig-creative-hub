@@ -346,6 +346,7 @@ cloudflare/wrangler.toml    Its settings for the wrangler tool
 cloudflare/tests/           Server tests (run.sh — uses a local copy, never your real data)
 google-apps-script/Code.gs  Alternative: Google backend — paste into Apps Script
 supabase/schema.sql         Only needed for the Supabase option
+content/bible-shorts/       Short-form video projects (animation source, soundtrack, final MP4)
 ```
 
 No build step, no npm: plain files that any static host can serve.

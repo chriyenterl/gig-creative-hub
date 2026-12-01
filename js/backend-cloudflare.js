@@ -231,6 +231,11 @@ export function createCloudflareBackend(cfg, { portal = false } = {}) {
       },
     },
 
+    // ── Booking Hub: classes and appointments (rules in js/booking/engine.js) ──
+    booking: {
+      call(action, args = {}) { return call(action, args); },
+    },
+
     portal: {
       linkInfo(linkToken) { return call('linkInfo', { linkToken }); },
       submit(linkToken, m) {

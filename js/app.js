@@ -137,6 +137,7 @@ function Shell() {
         <div class="nav-divider"></div>
         <span class="nav-label">Hubs</span>
         <a class="nav-item" href="print/index.html"><${Icon} name="printer" /><span>Print Hub</span><span class="nav-ext"><${Icon} name="external" size=${14} /></span></a>
+        <a class="nav-item" href="booking/index.html"><${Icon} name="calendar" /><span>Booking Hub</span><span class="nav-ext"><${Icon} name="external" size=${14} /></span></a>
         <a href=${hrefFor('socmed')} class=${'nav-item' + (p0 === 'socmed' ? ' active' : '')} aria-current=${p0 === 'socmed' ? 'page' : undefined}>
           <${Icon} name="megaphone" /><span>Socmed Hub</span></a>
       </nav>

@@ -11,6 +11,7 @@ One central place for your marketing media — instead of juggling Google Sheets
 | **Talents** | Scout and track influencers: platforms, followers, **tier** (Nano UGC / Micro KOL…), **type**, **brand**, **languages**, rates, contact, notes — and a clear **decision** status (Prospect → Contacted → Awaiting approval → Approved – go ahead → In production → Delivered, or Not proceeding). Switch between a **table** and a **board** (drag cards between statuses). **Import your list from Notion** or any CSV. |
 | **Upload links** | Give each creator their **own private link**. They see only an upload page — nothing else. You can **disable**, **change** (new address, old one stops working), set an **expiry**, or **delete** each link at any time. |
 | **Print Hub** | A second app — **GIG Print Hub** (sidebar → **Print Hub**) for print orders. Customers fill in your order form through one shared link; staff see **New → Pending → Completed**, open any order for full details and artwork, add internal notes, and print a job sheet. Your bot is notified when a **new order** comes in and when an order is **completed**, so it can message the customer (e.g. “ready for pickup”). |
+| **Booking Hub** | A third app — **GIG Booking Hub** (sidebar → **Booking Hub**) for classes and appointments, like Rezerv. Customers book through one link: a **class timetable** with spots left (and a **waitlist** when full), or an **appointment** where they pick a service, a person and a free time. They get a booking number and their own link to check or cancel. The team sees **Today** (check-ins, reminders), a **calendar**, every booking, the **timetable**, **customers** with their **passes** (class packs and memberships with credits), and **reports**. |
 | **Socmed Hub** | Sidebar → **Socmed Hub**: an overview of everything scheduled in **Buffer** — **by brand** and **by platform** (Instagram, Facebook, TikTok, YouTube, Threads…), what's coming up day by day, what failed, and what went out this week. Every channel has **Open in Buffer**. Posting and editing stay in Buffer (or your bot). |
 
 ---
@@ -256,6 +257,38 @@ count (iPhone/iPad with alerts on, Android launchers that support it, and comput
 Artwork and voice notes are stored in the **print/** folder of your file storage; orders are in the **print_orders** table.
 The Print Hub works with the Cloudflare or Google setup (or demo mode) — not with the Supabase option.
 
+## Booking Hub (classes and appointments)
+
+Sidebar → **Booking Hub** (or open `booking/index.html`). Owners are signed in already; the team signs in with their name +
+passcode, the same as the Print Hub. Everyone runs the day; only owners change **Setup**.
+Want to look around first? **Try the demo** — `booking/index.html?demo` — a sample studio saved only in your browser.
+
+**Set it up once (Setup in the menu):**
+1. **Booking page** — your business name, address, WhatsApp number and a short note. Copy your **booking link** from here.
+2. **Team** — the coaches / therapists customers book with (they don't need to sign in). Pick the days each person works.
+3. **Classes & services** — a **class** has set times and a number of spots (e.g. *Morning Yoga*, 60 min, 12 spots, RM 35);
+   an **appointment** lets customers pick a free time with someone (e.g. *Sports Massage*, 60 min, with Mei Ling, 15 min break after).
+4. **Hours & rules** — opening hours, holidays, how far ahead people can book, until when they can cancel online, whether
+   online bookings wait for your approval, and whether full classes get a waitlist.
+5. **Timetable → Add classes** — e.g. *Morning Yoga every Mon, Wed, Fri at 7:30 am for 8 weeks*.
+6. **Packages** (optional) — e.g. *10-Class Pass* (10 credits, 90 days, RM 300) or *Monthly Unlimited*.
+
+**Every day:**
+- **Today** — the day's classes (how full) and appointments, a **Check in** button, and **Reminders for tomorrow**: each
+  WhatsApp button opens WhatsApp with the reminder typed out — just press send.
+- **A class** — who's coming, check in one by one or everyone, no-shows, the waitlist (people move up automatically when someone
+  cancels — the app tells you to WhatsApp them), edit or cancel the class (or the whole weekly series).
+- **A booking** — approve, check in, no-show, cancel, move to another time, mark **paid** (cash, card, transfer, e-wallet or a
+  **pass credit**), team notes, WhatsApp messages, history.
+- **New booking** — for walk-ins and people who call or WhatsApp you.
+- **Customers** — made automatically from bookings (one per phone number): visits, no-shows, spend, notes, and their **passes**
+  (open the customer → **New pass** after they pay you). Booking with a pass takes one credit per person; cancelling gives it back.
+- **Booking alerts** (bottom of the menu) — a notification on your phone for every new online booking, even with the app closed
+  (iPhone: add the Booking Hub to your Home Screen first).
+
+Customers pay you the usual way (at the counter, transfer, e-wallet) — the Booking Hub records it; it doesn't take card payments.
+Reminders are sent by you through WhatsApp (one tap each), so there are no SMS costs.
+
 ## Socmed Hub (overview of Buffer)
 
 Schedule your posts in **Buffer** as usual (or let your bot add them to Buffer). The Socmed Hub reads Buffer and shows
@@ -338,9 +371,15 @@ js/backend-supabase.js      Optional Supabase connection
 print/index.html            Print Hub — staff app (admin & master)
 print/order.html            Print Hub — customer order form
 print/sw.js                 Lets new-order pop-ups work on Android phones
-manifest.json, print/manifest.json   Make both apps installable (home-screen icon, full-screen)
+manifest.json, print/manifest.json, booking/manifest.json   Make the apps installable (home-screen icon, full-screen)
 icons/                      App icons
 js/print/*.js               Print Hub screens and rules
+booking/index.html          Booking Hub — staff app
+booking/book.html           Booking Hub — customer booking page (and their own booking: book.html#m=…)
+booking/sw.js               Booking alerts (notifications) for the Booking Hub
+js/booking/engine.js        Booking Hub rules: spots, free times, waitlist, passes — used by the server AND the demo
+js/booking/rules.js         Shared helpers (opening hours, time slots, WhatsApp messages)
+js/booking/*.js             Booking Hub screens; demo-backend.js + memory-store.js = the sample studio
 cloudflare/worker.js        The Cloudflare server (files in R2, data in D1)
 cloudflare/wrangler.toml    Its settings for the wrangler tool
 cloudflare/tests/           Server tests (run.sh — uses a local copy, never your real data)

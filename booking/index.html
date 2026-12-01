@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <script>var t = new URLSearchParams(location.search).get('theme'); if (t) document.documentElement.dataset.theme = t;</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <title>GIG Booking Hub</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23d0106f'/%3E%3Ctext x='16' y='22' font-family='Arial,sans-serif' font-weight='700' font-size='16' text-anchor='middle' fill='white'%3EG%3C/text%3E%3C/svg%3E" />
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#f7f7f5" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0f0e" />
+  <link rel="apple-touch-icon" href="../icons/booking-180.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Booking Hub" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@400..700&family=Funnel+Sans:wght@400..600&family=DM+Mono:wght@400;500&display=swap" />
+  <link rel="stylesheet" href="../css/styles.css" />
+</head>
+<body>
+  <div id="app"><div class="loading" data-boot><div class="spinner"></div></div></div>
+  <noscript><p style="padding:24px">Please turn on JavaScript to use this page.</p></noscript>
+  <script type="module" src="../js/booking/app.js"></script>
+  <script>
+    // If the app hasn't started after 15s (e.g. blocked network), say so instead of spinning forever.
+    setTimeout(function () {
+      var boot = document.querySelector('[data-boot]');
+      if (boot) boot.outerHTML = '<div class="auth-page"><div class="auth-card card"><h1>Still loading…</h1>' +
+        '<p class="muted">Please check your internet connection and refresh the page.</p></div></div>';
+    }, 15000);
+  </script>
+</body>
+</html>

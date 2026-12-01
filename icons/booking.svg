@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<rect width="1024" height="1024" fill="#141413"/>
+<g fill="none" stroke="#f7f7f5" stroke-width="44" stroke-linejoin="round" stroke-linecap="round">
+  <rect x="262" y="262" width="500" height="460" rx="56"/>
+  <path d="M262 400h500M392 210v104M632 210v104"/>
+</g>
+<path d="M418 556l66 62 126-128" fill="none" stroke="#d0106f" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="512" y="880" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-weight="700" font-size="120" letter-spacing="-3" fill="#f7f7f5">GIG</text>
+</svg>

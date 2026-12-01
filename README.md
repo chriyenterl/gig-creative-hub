@@ -264,10 +264,12 @@ passcode, the same as the Print Hub. Everyone runs the day; only owners change *
 Want to look around first? **Try the demo** — `booking/index.html?demo` — a sample studio saved only in your browser.
 
 **Set it up once (Setup in the menu):**
-1. **Booking page** — your business name, address, WhatsApp number and a short note. Copy your **booking link** from here.
+1. **Booking page** — your business name, address, WhatsApp number, a short note and a **cover photo** (the big picture at the
+   top of the page: your room, counter or space, landscape). Copy your **booking link** from here.
 2. **Team** — the coaches / therapists customers book with (they don't need to sign in). Pick the days each person works.
 3. **Classes & services** — a **class** has set times and a number of spots (e.g. *Morning Yoga*, 60 min, 12 spots, RM 35);
    an **appointment** lets customers pick a free time with someone (e.g. *Sports Massage*, 60 min, with Mei Ling, 15 min break after).
+   Give each one a **photo** — the page leads with photographs (they're shrunk on your phone before upload, so they stay small).
 4. **Hours & rules** — opening hours, holidays, how far ahead people can book, until when they can cancel online, whether
    online bookings wait for your approval, and whether full classes get a waitlist.
 5. **Timetable → Add classes** — e.g. *Morning Yoga every Mon, Wed, Fri at 7:30 am for 8 weeks*.

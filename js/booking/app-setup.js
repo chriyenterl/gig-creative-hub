@@ -3,7 +3,7 @@ import { html, useState, useEffect } from '../lib.js';
 import { hrefFor, go, copyText } from '../util.js';
 import { Icon, PageHead, Empty, Modal, Tabs, confirmDialog, toast, toastError } from '../ui.js';
 import * as R from './rules.js';
-import { useS, getS, setS, bk, today, money, bookLink, Swatch } from './staff.js';
+import { useS, getS, setS, bk, today, money, bookLink, Swatch, PhotoField, photo } from './staff.js';
 
 export const SETUP_TABS = [
   { id: 'services', label: 'Classes & services', icon: 'list', sub: 'What customers can book. Classes have set times and spots; appointments let customers pick a free time.' },
@@ -44,7 +44,8 @@ function ServiceEditor({ x, kind, onClose }) {
   const team = s.settings.team || [];
   const [f, setF] = useState(() => ({ name: x?.name || '', description: x?.description || '', duration_min: x?.duration_min || (k === 'class' ? 60 : 60),
     price: x?.price ?? '', capacity: x?.capacity || (k === 'class' ? 12 : 1), max_people: x?.max_people || 1, buffer_min: x?.buffer_min || 0,
-    staff: x?.staff || (k === 'appointment' ? team.map((m) => m.id) : []), color: x?.color || R.COLORS[(s.services.length) % R.COLORS.length], is_active: x ? x.is_active !== false : true }));
+    staff: x?.staff || (k === 'appointment' ? team.map((m) => m.id) : []), color: x?.color || R.COLORS[(s.services.length) % R.COLORS.length], is_active: x ? x.is_active !== false : true,
+    photo: x?.photo || null }));
   const [busy, setBusy] = useState(false);
   const set = (key, v) => setF((o) => ({ ...o, [key]: v }));
   const inp = (key) => (e) => set(key, e.target.value);
@@ -85,7 +86,9 @@ function ServiceEditor({ x, kind, onClose }) {
         <label class="field"><span class="field-label">Break after (minutes)</span><input type="number" min="0" max="240" step="5" value=${f.buffer_min} onInput=${inp('buffer_min')} />
           <span class="field-hint">Time to tidy up before the next booking.</span></label>
         <label class="field"><span class="field-label">People per booking</span><input type="number" min="1" max="50" value=${f.max_people} onInput=${inp('max_people')} /></label>`}
-      <div class="field field-wide"><span class="field-label">Colour</span><div class="bk-colours">${R.COLORS.map((c) => html`<button type="button" key=${c} class=${'bk-colour' + (f.color === c ? ' on' : '')}
+      <div class="field-wide"><${PhotoField} value=${f.photo} onChange=${(v) => set('photo', v)} label="Photo (shown on the booking page)"
+        hint="A real photo of this class or treatment — your room, your equipment, your coach at work. Landscape works best." /></div>
+      <div class="field field-wide"><span class="field-label">Colour <span class="muted">(when there's no photo, and in your calendar)</span></span><div class="bk-colours">${R.COLORS.map((c) => html`<button type="button" key=${c} class=${'bk-colour' + (f.color === c ? ' on' : '')}
         style=${{ background: c }} aria-label=${'Colour ' + c} aria-pressed=${f.color === c} onClick=${() => set('color', c)}></button>`)}</div></div>
     </div>
     <label class="switch-row"><span class="switch"><input type="checkbox" checked=${f.is_active} onChange=${(e) => set('is_active', e.target.checked)} /><span></span></span>
@@ -98,7 +101,8 @@ function Services() {
   const [edit, setEdit] = useState(null); // { x } or { kind }
   const team = (ids) => (s.settings.team || []).filter((m) => (ids || []).includes(m.id)).map((m) => m.name).join(', ');
   const group = (kind) => s.services.filter((x) => x.kind === kind);
-  const card = (x) => html`<li key=${x.id}><button class=${'bk-svc' + (x.is_active === false ? ' off' : '')} onClick=${() => setEdit({ x })}>
+  const card = (x) => html`<li key=${x.id}><button class=${'bk-svc' + (x.is_active === false ? ' off' : '') + (x.photo ? ' has-photo' : '')} onClick=${() => setEdit({ x })}>
+    ${x.photo && html`<span class="bk-svc-photo"><img src=${photo(x.photo)} alt="" loading="lazy" /></span>`}
     <span class="bk-svc-top"><b><${Swatch} color=${x.color} />${x.name}</b><span>${x.price != null ? money(x.price) : ''}</span></span>
     <span class="muted small">${[R.fmtDuration(x.duration_min), x.kind === 'class' ? `${x.capacity} spots` : (x.staff || []).length ? team(x.staff) : `${x.capacity} at a time`,
       x.kind === 'class' && team(x.staff), x.max_people > 1 && `up to ${x.max_people} per booking`, x.buffer_min && `${x.buffer_min} min break`].filter(Boolean).join(' · ')}</span>
@@ -231,6 +235,12 @@ function PageSetup() {
             <${Icon} name="power" size=${14} />${s.settings.bookActive ? 'Turn off (pause online booking)' : 'Turn on'}</button>
           <button class="btn btn-sm btn-ghost-danger" onClick=${newLink}><${Icon} name="refresh" size=${14} />New link</button>
         </div>
+      </section>
+      <section class="card">
+        <header class="card-head"><h2>Cover photo</h2></header>
+        <${PhotoField} value=${s.settings.cover} ratio="16 / 9" label="The big photo at the top of your booking page"
+          onChange=${(v) => saveSettings({ cover: v }, v ? 'Cover photo saved.' : 'Cover photo removed.')}
+          hint="Your studio or shop as customers see it — the room, the counter, the space. Wide (landscape) photos work best." />
       </section>
       <section class="card">
         <header class="card-head"><h2>Shown on the booking page</h2></header>

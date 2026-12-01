@@ -2,9 +2,10 @@
 import { html, useState, useEffect } from '../lib.js';
 import { Icon, toast, toastError, confirmDialog } from '../ui.js';
 import * as R from './rules.js';
-import { bookingBackend, pageUrl } from './backend.js';
+import { bookingBackend, pageUrl, photoSrc } from './backend.js';
 
 export const B = await bookingBackend();
+export const photo = (p) => photoSrc(B.booking, p);
 
 // ── The data, kept in step with every change the server reports ────────────
 let S = { loaded: false, me: null, now: null, since: null, settings: null, services: [], sessions: [], bookings: [], customers: [], passes: [] };
@@ -133,5 +134,37 @@ export function DayNav({ date, onChange, step = 1, label }) {
     <button class="icon-btn" aria-label="Later" onClick=${() => onChange(R.addDays(date, step))}><${Icon} name="chevron" /></button>
     ${label && html`<b class="bk-daynav-label">${label}</b>`}
     ${(step === 1 ? date !== t : R.mondayOf(date) !== R.mondayOf(t)) && html`<button class="btn btn-sm btn-ghost" onClick=${() => onChange(t)}>${step === 1 ? 'Today' : 'This week'}</button>`}
+  </div>`;
+}
+
+// A photo for the booking page: shrunk in the browser (up to 1600 px, JPEG) and uploaded; onChange gets its key.
+export function PhotoField({ value, onChange, label = 'Photo', hint, ratio = '4 / 3' }) {
+  const [busy, setBusy] = useState(false);
+  const src = photo(value);
+  const pick = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^image\//.test(file.type)) return toast('Pick a photo (JPEG, PNG or HEIC from your phone).', 'error');
+    setBusy(true);
+    try {
+      const { imagePreviews } = await import('../previews.js');
+      const { preview } = await imagePreviews(file);
+      const jpg = new File([preview], (file.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+      onChange(await B.booking.upload(jpg));
+    } catch (err) { toastError(err); }
+    setBusy(false);
+  };
+  return html`<div class="field bk-photo-field"><span class="field-label">${label}</span>
+    <div class="bk-photo-box" style=${{ aspectRatio: ratio }}>
+      ${src ? html`<img src=${src} alt="" />` : html`<span class="bk-photo-empty"><${Icon} name="image" size=${26} /><span>No photo yet</span></span>`}
+      ${busy && html`<span class="bk-photo-busy"><span class="spinner"></span></span>`}
+    </div>
+    <div class="bk-photo-acts">
+      <label class=${'btn btn-sm' + (busy ? ' disabled' : '')}><${Icon} name="upload" size=${14} />${src ? 'Change photo' : 'Add a photo'}
+        <input type="file" accept="image/*" hidden disabled=${busy} onChange=${pick} /></label>
+      ${src && html`<button type="button" class="btn btn-sm btn-ghost-danger" disabled=${busy} onClick=${() => onChange(null)}>Remove</button>`}
+    </div>
+    ${hint && html`<span class="field-hint">${hint}</span>`}
   </div>`;
 }

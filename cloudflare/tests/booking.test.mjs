@@ -145,6 +145,35 @@ S = (await bk('bkSettingsSave', { settings: { autoConfirm: false } })).data;
 const pend = await data('bookingCreate', { bookKey: S.bookKey, booking: { service_id: pt.id, date: TOMORROW, start: '17:00', name: 'Ask', phone: '012-777 9999' } });
 ok(pend.booking.status === 'pending', 'with approval switched on, online bookings wait for the team');
 
+console.log('Photos for the booking page');
+const jpeg = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==', 'base64');
+const upload = async (token, name = 'studio.jpg', mimeType = 'image/jpeg') => {
+  const j = await api('bkStartUpload', { token, name, mimeType, size: jpeg.length });
+  if (!j.ok) return j;
+  const put = await (await fetch(j.data.uploadUrl, { method: 'PUT', body: jpeg })).json();
+  return put;
+};
+ok((await upload(ST)).ok === false, 'the team can\'t upload booking photos (owners only)');
+ok((await api('bkStartUpload', { token: T, name: 'x.pdf', mimeType: 'application/pdf', size: 10 })).ok === false, 'only photos');
+const up1 = await upload(T);
+ok(up1.ok && /^booking\/[\w-]+\/studio\.jpg$/.test(up1.data.fileId), 'a photo uploads into booking/', up1);
+let svc = (await bk('bkServiceSave', { service: { ...yoga, photo: up1.data.fileId } })).data;
+ok(svc.photo === up1.data.fileId, 'the class keeps its photo');
+const pageNow = await data('bookingPage', { bookKey: S.bookKey });
+ok(pageNow.services.find((x) => x.id === yoga.id).photo === up1.data.fileId, 'the booking page shows it');
+ok((await fetch(BASE + '/f/' + up1.data.fileId)).status === 200, 'anyone with the page can load the photo');
+ok((await api('bkServiceSave', { token: T, service: { ...yoga, photo: 'final/someone-elses/file.jpg' } })).ok === false, 'a photo must be a booking photo');
+const up2 = await upload(T, 'new.jpg');
+svc = (await bk('bkServiceSave', { service: { ...yoga, photo: up2.data.fileId } })).data;
+await new Promise((r) => setTimeout(r, 400));
+ok((await fetch(BASE + '/f/' + up1.data.fileId)).status === 404 && (await fetch(BASE + '/f/' + up2.data.fileId)).status === 200, 'a replaced photo is deleted from storage');
+const up3 = await upload(T, 'cover.jpg');
+let set3 = (await bk('bkSettingsSave', { settings: { cover: up3.data.fileId } })).data;
+ok(set3.cover === up3.data.fileId && (await data('bookingPage', { bookKey: set3.bookKey })).business.cover === up3.data.fileId, 'the cover photo is saved and shown');
+set3 = (await bk('bkSettingsSave', { settings: { cover: null } })).data;
+await new Promise((r) => setTimeout(r, 400));
+ok(set3.cover === null && (await fetch(BASE + '/f/' + up3.data.fileId)).status === 404, 'removing the cover deletes it');
+
 console.log('Print Hub alerts are kept apart');
 ok((await data('printMe', { token: T })).devices.length === 0, 'no Booking Hub devices in the Print Hub\'s list');
 

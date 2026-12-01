@@ -25,7 +25,7 @@ import { fmtDay as bkDay, fmtTime as bkTime } from '../js/booking/rules.js';
 const TOKEN_DAYS = 30;           // how long a team login lasts
 const PBKDF2_ROUNDS = 20000;     // password hashing strength (kept modest for the free plan's CPU limit)
 const CHUNK = 10 * 1024 * 1024;  // upload part size — big files are sent in pieces of this size
-const SCHEMA_V = '13';            // bump when SCHEMA changes so new columns get added
+const SCHEMA_V = '14';            // bump when SCHEMA changes so new columns get added
 const GB = 1e9;                  // storage is counted the way Cloudflare bills it (1 GB = 1,000,000,000 bytes)
 const DEFAULT_LIMIT_GB = 10;     // uploads stop here (R2's free allowance) — change it in Settings
 
@@ -60,7 +60,7 @@ const SCHEMA = {
   // ── Booking Hub (rules in js/booking/engine.js) ──
   // Classes and appointment services customers can book; staff = ids from the booking team (settings).
   bk_services:  { cols: ['id', 'kind', 'name', 'description', 'duration_min', 'price', 'capacity', 'max_people', 'buffer_min', 'staff', 'color',
-                         'is_active', 'sort_order', 'created_at', 'updated_at'],
+                         'photo', 'is_active', 'sort_order', 'created_at', 'updated_at'],
                   num: ['duration_min', 'price', 'capacity', 'max_people', 'buffer_min', 'sort_order'], arr: ['staff'], bool: ['is_active'] },
   // The class timetable: one row per class (repeat_id ties a weekly series together).
   bk_sessions:  { cols: ['id', 'service_id', 'date', 'start', 'duration_min', 'staff_id', 'capacity', 'location', 'status', 'repeat_id', 'note',
@@ -116,7 +116,8 @@ const SEED_SEASONS = [
 
 // File keys in R2 start with one of these folders. previews/ holds the small copies of library photos
 // (thumb_path for the grid, preview_path for the details view) — originals are never changed.
-const FOLDERS = ['final/', 'raw/', 'brand/', 'creators/', 'print/', 'previews/'];
+// booking/ holds the Booking Hub's photos (the booking page's cover, one per class or service).
+const FOLDERS = ['final/', 'raw/', 'brand/', 'creators/', 'print/', 'previews/', 'booking/'];
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -1844,8 +1845,19 @@ async function bookingRoute(req, ctx) {
         return sendPush(r, { title: 'Booking alerts are on', body: 'You\'ll get a notification like this for every new online booking — even when the app is closed.', tag: 'gig-bk-test' });
       }
     }
+    if (a === 'bkStartUpload') { // owners add photos for the booking page (shrunk in the browser first)
+      if (actor.role !== 'owner') fail('Only owners can change the booking setup.');
+      if (!/^image\/(jpeg|png|webp)$/.test(String(req.mimeType || ''))) fail('Pick a photo (JPEG, PNG or WebP).');
+      if (Number(req.size) > 15e6) fail('That photo is too big.');
+      return startUpload('booking/', req, 'team');
+    }
     if (!engine.handles(a)) fail('Unknown action: ' + a);
+    // A photo that's replaced or removed is deleted from storage once the change is saved.
+    const photoBefore = a === 'bkSettingsSave' ? (await d1BookingStore.getSettings())?.cover
+      : a === 'bkServiceSave' || a === 'bkServiceDelete' ? (await getRow('bk_services', String((a === 'bkServiceSave' ? req.service?.id : req.id) || '')))?.photo : null;
     const r = await engine.run(a, req, actor);
+    const photoAfter = a === 'bkSettingsSave' ? r.data?.cover : a === 'bkServiceSave' ? r.data?.photo : null;
+    if (photoBefore && photoBefore !== photoAfter && String(photoBefore).startsWith('booking/')) ctx.waitUntil(removeFiles([photoBefore]).catch((e) => console.error(e)));
     const promoted = r.events.filter((e) => e.type === 'promoted');
     if (promoted.length) ctx.waitUntil(pushBookingEvents(promoted, actor).catch((e) => console.error(e)));
     return { data: r.data, changes: r.changes, removed: r.removed, events: r.events.map((e) => ({ type: e.type, id: e.booking.id })) };

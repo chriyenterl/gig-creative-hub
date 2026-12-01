@@ -37,7 +37,7 @@ export const PAY_METHODS = [
 ];
 export const payLabel = (id) => PAY_METHODS.find((p) => p.id === id)?.label || '';
 
-export const COLORS = ['#d0106f', '#2a78d6', '#1f8a5b', '#e0773f', '#7a5af5', '#c2410c', '#0f766e', '#a16207'];
+export const COLORS = ['#d0106f', '#2a78d6', '#1f8a5b', '#e0773f', '#c2410c', '#0f766e', '#a16207', '#475569'];
 
 // ── Messages the team sends on WhatsApp (editable in Setup → Messages) ─────
 export const DEFAULT_MESSAGES = {
@@ -69,6 +69,7 @@ export function defaultSettings() {
     waitlist: true,        // full classes offer a waitlist
     askEmail: false,       // also ask for an email address
     policy: '',            // extra note shown on the booking page (e.g. "Please arrive 10 minutes early")
+    cover: null,           // the booking page's big photograph (an uploaded file's key)
     team: [],              // instructors / staff who take bookings: { id, name, role, days: ['mon',…], active }
     passTypes: [],         // packages: { id, name, credits (null = unlimited), validDays, price, for_kind: 'all'|'class'|'appointment' }
     messages: { ...DEFAULT_MESSAGES },

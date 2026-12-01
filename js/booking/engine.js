@@ -28,8 +28,17 @@ const peopleOf = (b) => Number(b.people) || 1;
 // The team may book anyone on any day: a staff member's usual days and on/off switch only limit online bookings.
 const anyDay = (s) => ({ ...s, team: (s.team || []).map((m) => ({ ...m, days: [], active: true })) });
 
-export function createBookingEngine(store, { clock = () => Date.now(), countryCode = '60', newKey = () => crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '').slice(0, 8), newId = () => crypto.randomUUID().slice(0, 8) } = {}) {
+export function createBookingEngine(store, { clock = () => Date.now(), countryCode = '60', dataPhotos = false, newKey = () => crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '').slice(0, 8), newId = () => crypto.randomUUID().slice(0, 8) } = {}) {
   const stamp = () => new Date(clock()).toISOString();
+  // A photo is the key of a file uploaded to the server (booking/<id>/<name>), one of the demo's own (demo/<name>),
+  // or — in the demo only, where nothing is uploaded — a small JPEG kept inline.
+  const photo = (v) => {
+    if (v === null || v === '' || v === undefined) return null;
+    const p = String(v);
+    if (/^booking\/[\w-]{8,64}\/[\w.-]{1,120}$/.test(p) || /^demo\/[\w-]{1,60}\.(jpe?g|png|webp)$/.test(p)) return p;
+    if (dataPhotos && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(p) && p.length < 900000) return p;
+    fail('That photo didn\'t upload properly — please try again.');
+  };
 
   // ── Settings ──────────────────────────────────────────────────────────────
   async function settings() {
@@ -58,9 +67,9 @@ export function createBookingEngine(store, { clock = () => Date.now(), countryCo
   const log = (b, C, entry) => [...(b.history || []), { at: stamp(), by: C.actor?.who || 'Customer', ...entry }].slice(-100);
 
   // ── Public views (what customers see) ─────────────────────────────────────
-  const publicBusiness = (s) => ({ name: s.businessName || '', about: s.about || '', address: s.address || '', whatsapp: s.whatsapp || '', currency: s.currency || 'RM' });
+  const publicBusiness = (s) => ({ name: s.businessName || '', about: s.about || '', address: s.address || '', whatsapp: s.whatsapp || '', currency: s.currency || 'RM', cover: s.cover || null });
   const publicService = (x) => ({ id: x.id, kind: x.kind, name: x.name, description: x.description || '', duration_min: x.duration_min, price: x.price,
-    capacity: x.capacity, max_people: x.max_people || 1, staff: x.staff || [], color: x.color || null, sort_order: x.sort_order || 0 });
+    capacity: x.capacity, max_people: x.max_people || 1, staff: x.staff || [], color: x.color || null, photo: x.photo || null, sort_order: x.sort_order || 0 });
   const publicBooking = (b, s) => ({ booking_no: b.booking_no, kind: b.kind, service_name: b.service_name, staff_name: b.staff_name || '', date: b.date,
     start: b.start, finish: b.finish, people: peopleOf(b), status: b.status, customer_name: b.customer_name, price: b.price, location: b.location || '',
     currency: s.currency || 'RM' });
@@ -215,7 +224,8 @@ export function createBookingEngine(store, { clock = () => Date.now(), countryCo
     const s = await openLink(bookKey);
     const b = await makeBooking(C, s, booking || {}, { online: true });
     C.events.push({ type: 'new', booking: b });
-    return { booking: publicBooking(b, s), manageKey: b.manage_key };
+    const service = await store.get('bk_services', b.service_id);
+    return { booking: { ...publicBooking(b, s), photo: service?.photo || null, color: service?.color || null }, manageKey: b.manage_key };
   }
 
   // ── The customer's own booking page (from the link on their confirmation) ──
@@ -229,7 +239,8 @@ export function createBookingEngine(store, { clock = () => Date.now(), countryCo
     const b = await byManageKey(manageKey);
     const s = await settings();
     const now = nowFor(s);
-    return { booking: publicBooking(b, s), business: publicBusiness(s), canCancel: R.canSelfCancel(b, s, now), cancelHours: s.cancelHours,
+    const service = await store.get('bk_services', b.service_id);
+    return { booking: { ...publicBooking(b, s), photo: service?.photo || null, color: service?.color || null }, business: publicBusiness(s), canCancel: R.canSelfCancel(b, s, now), cancelHours: s.cancelHours,
              bookKey: s.bookActive ? s.bookKey : null, tz: s.tz, now };
   }
   async function cancelOwn(C, { manageKey }) {
@@ -517,7 +528,7 @@ export function createBookingEngine(store, { clock = () => Date.now(), countryCo
       kind, name, description: text(x.description, 1000), duration_min: int(x.duration_min, 5, 720, old?.duration_min || 60), price: money(x.price),
       capacity: int(x.capacity, 1, 500, old?.capacity || (kind === 'class' ? 12 : 1)), max_people: int(x.max_people, 1, 50, old?.max_people || 1),
       buffer_min: int(x.buffer_min, 0, 240, old?.buffer_min || 0), staff: (Array.isArray(x.staff) ? x.staff : []).filter((id) => team.has(id)).slice(0, 50),
-      color, is_active: x.is_active === undefined ? old?.is_active ?? true : !!x.is_active, sort_order: int(x.sort_order, -1e6, 1e6, old?.sort_order || 0),
+      color, photo: x.photo === undefined ? old?.photo || null : photo(x.photo), is_active: x.is_active === undefined ? old?.is_active ?? true : !!x.is_active, sort_order: int(x.sort_order, -1e6, 1e6, old?.sort_order || 0),
     };
     if (old) return upd(C, 'bk_services', old.id, row);
     const count = (await store.rows('bk_services', {})).length;
@@ -541,6 +552,7 @@ export function createBookingEngine(store, { clock = () => Date.now(), countryCo
     if (has('about')) s.about = text(input.about, 1000) || '';
     if (has('address')) s.address = text(input.address, 300) || '';
     if (has('policy')) s.policy = text(input.policy, 1000) || '';
+    if (has('cover')) s.cover = photo(input.cover);
     if (has('currency')) s.currency = text(input.currency, 5) || '';
     if (has('whatsapp')) {
       const w = input.whatsapp ? R.normPhone(input.whatsapp, countryCode) : '';

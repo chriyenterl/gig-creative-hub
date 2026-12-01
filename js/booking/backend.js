@@ -10,6 +10,14 @@ export async function bookingBackend({ portal = false } = {}) {
   return { demo: false, booking: api.booking || null, auth: api.auth || null, api };
 }
 
+// A photo's web address: an uploaded file on the server, one of the demo's own (booking/demo/…), or inline.
+export const photoSrc = (booking, p) => {
+  if (!p) return null;
+  if (/^(data:|https?:)/.test(p)) return p;
+  if (p.startsWith('demo/')) return new URL(p, new URL('./', import.meta.url).href.replace(/js\/booking\/$/, 'booking/')).href;
+  return booking?.photoUrl ? booking.photoUrl(p) : null;
+};
+
 // Keeps ?demo on links between the booking pages.
 export const pageUrl = (page, hash = '') => {
   const u = new URL(page, location.href);

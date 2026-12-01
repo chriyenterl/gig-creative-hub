@@ -1,14 +1,20 @@
 // Booking Hub — the customer booking page (booking/book.html#<booking link key>).
 // Customers pick a class from the timetable, or an appointment and a free time, type their name and
 // WhatsApp number, and get a booking number plus a private link to check or cancel it (book.html#m=<key>).
+//
+// Design (tasteskill, a place): the studio's photograph leads, its name set large; then the class timetable,
+// the appointments and where to find it, each a section of its own. Photographs zoom 1.03 and rows lift 2px
+// under the pointer; the hero arrives once on load. Nothing moves on scroll.
 import { html, render, useState, useEffect, useMemo, useRef } from '../lib.js';
 import { CONFIG } from '../../config.js';
 import { Icon, ToastHost, toast, toastError, DialogHost, confirmDialog } from '../ui.js';
 import * as R from './rules.js';
-import { bookingBackend, pageUrl, DEMO } from './backend.js';
+import { bookingBackend, pageUrl, photoSrc, DEMO } from './backend.js';
 
 const B = await bookingBackend({ portal: true });
 const call = (action, args) => B.booking.call(action, args);
+const photo = (p) => photoSrc(B.booking, p);
+const DEMO_CREDITS = DEMO ? (await import('./demo-backend.js')).DEMO_CREDITS : '';
 
 function where() {
   const h = decodeURIComponent(location.hash.replace(/^#/, '')).trim();
@@ -24,11 +30,13 @@ const saveMine = (list) => { try { localStorage.setItem(MINE, JSON.stringify(lis
 const rememberMine = (b, manageKey) => saveMine([{ key: manageKey, no: b.booking_no, what: b.service_name, date: b.date, start: b.start, status: b.status },
   ...readMine().filter((x) => x.key !== manageKey)]);
 
+const initialsOf = (name) => {
+  const words = String(name || CONFIG.BRAND_NAME || 'Book').trim().split(/\s+/);
+  return /^[A-Z0-9]{2,3}$/.test(words[0]) ? words[0] : words.map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+};
 function Brand({ name }) {
   const n = (name || CONFIG.BRAND_NAME || 'Book').trim();
-  const words = n.split(/\s+/);
-  const initials = /^[A-Z0-9]{2,3}$/.test(words[0]) ? words[0] : words.map((w) => w[0]).join('').slice(0, 2).toUpperCase();
-  return html`<span class="brand">${CONFIG.LOGO_URL ? html`<img src=${CONFIG.LOGO_URL} alt="" />` : html`<span class="brand-mark">${initials}</span>`}
+  return html`<span class="brand">${CONFIG.LOGO_URL ? html`<img src=${CONFIG.LOGO_URL} alt="" />` : html`<span class="brand-mark">${initialsOf(n)}</span>`}
     <span class="brand-name">${n}</span></span>`;
 }
 
@@ -38,11 +46,24 @@ function downloadIcs(b, business, tz, address) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+const mapsLink = (address) => (address ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address) : null);
+const area = (address) => String(address || '').split(',').map((x) => x.trim()).filter(Boolean).slice(-2).join(', ');
+const jump = (id) => document.getElementById(id)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+
+// A class or service's photograph, square; without one, its colour and initial.
+function Thumb({ s, size = 'sm' }) {
+  const src = photo(s?.photo);
+  return html`<span class=${'bk-thumb bk-thumb-' + size} style=${{ '--c': s?.color || 'var(--accent)' }}>
+    ${src ? html`<img src=${src} alt="" loading="lazy" decoding="async" />` : html`<b>${initialsOf(s?.name)}</b>`}</span>`;
+}
 
 // ── A row of days to pick from ─────────────────────────────────────────────
 function DateStrip({ dates, value, onChange, today, count, isOff }) {
   const ref = useRef(null);
-  useEffect(() => { ref.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); }, [value]);
+  useEffect(() => {
+    const el = ref.current?.querySelector('[aria-pressed="true"]');
+    if (el && ref.current) ref.current.scrollTo({ left: el.offsetLeft - ref.current.clientWidth / 2 + el.clientWidth / 2, behavior: 'smooth' });
+  }, [value]);
   return html`<div class="bk-dates" ref=${ref} role="group" aria-label="Pick a day">
     ${dates.map((d, i) => {
       const off = isOff?.(d);
@@ -60,9 +81,40 @@ function DateStrip({ dates, value, onChange, today, count, isOff }) {
 
 function spotsText(x, waitlistOn) {
   if (x.closed) return { text: 'Booking closed', tone: 'neutral' };
-  if (x.left <= 0) return { text: waitlistOn ? 'Full · join waitlist' : 'Full', tone: 'bad' };
+  if (x.left <= 0) return { text: waitlistOn ? 'Full · waitlist' : 'Full', tone: 'bad' };
   if (x.left <= 3) return { text: `${x.left} spot${x.left === 1 ? '' : 's'} left`, tone: 'warn' };
   return { text: `${x.left} spots`, tone: 'good' };
+}
+
+// ── The first screen: the studio's photograph and its name ────────────────
+let entered = false; // the hero arrives once a visit
+function Hero({ page, hasClasses, hasAppts }) {
+  const { business: biz, rules, now, services } = page;
+  const [enter] = useState(() => { const first = !entered; entered = true; return first; });
+  const cover = photo(biz.cover);
+  const hrs = R.hoursFor(now.date, rules);
+  let open = hrs ? `Open today ${R.fmtTime(R.fromMin(hrs.open))} – ${R.fmtTime(R.fromMin(hrs.close))}` : null;
+  if (!hrs) {
+    const next = Array.from({ length: 7 }, (_, i) => R.addDays(now.date, i + 1)).find((d) => R.hoursFor(d, rules));
+    open = next ? `Closed today · opens ${R.relDay(next, now.date)} ${R.fmtTime(R.fromMin(R.hoursFor(next, rules).open))}` : 'Closed today';
+  }
+  const prices = services.map((s) => Number(s.price)).filter((n) => n > 0);
+  const facts = [open, area(biz.address), prices.length ? `From ${R.fmtPrice(Math.min(...prices), biz.currency)}` : null].filter(Boolean);
+  const name = biz.name || CONFIG.BRAND_NAME;
+  return html`<section class=${'bk-hero' + (cover ? '' : ' no-photo')} data-enter=${enter ? '' : undefined} aria-labelledby="bk-name">
+    ${cover && html`<div class="bk-hero-media"><img src=${cover} alt=${name} fetchpriority="high" decoding="async" /></div>`}
+    <div class="bk-wrap bk-hero-body">
+      <h1 id="bk-name" class="bk-hero-name"><span>${name}</span></h1>
+      <div class="bk-hero-side">
+        ${biz.about && html`<p class="bk-hero-lead">${biz.about}</p>`}
+        ${facts.length > 0 && html`<ul class="bk-facts">${facts.map((f) => html`<li key=${f}>${f}</li>`)}</ul>`}
+        <div class="bk-hero-acts">
+          ${hasClasses && html`<button class="btn btn-primary btn-lg" onClick=${() => jump('bk-classes')}>Book a class</button>`}
+          ${hasAppts && html`<button class=${'btn btn-lg' + (hasClasses ? '' : ' btn-primary')} onClick=${() => jump('bk-appts')}>Book an appointment</button>`}
+        </div>
+      </div>
+    </div>
+  </section>`;
 }
 
 // ── Classes: the timetable ─────────────────────────────────────────────────
@@ -79,22 +131,23 @@ function Timetable({ page, onPick }) {
   const day = list.filter((x) => x.date === date);
   const next = list.find((x) => x.date > date);
   return html`
-    ${classes.length > 1 && html`<div class="chips bk-filter">
-      <button class=${'chip' + (!only ? ' on' : '')} onClick=${() => setOnly('')}>All classes</button>
-      ${classes.map((c) => html`<button key=${c.id} class=${'chip' + (only === c.id ? ' on' : '')} onClick=${() => setOnly(only === c.id ? '' : c.id)}>
+    ${classes.length > 1 && html`<div class="bk-filter" role="group" aria-label="Which class">
+      <button class=${'bk-choice' + (!only ? ' on' : '')} aria-pressed=${!only} onClick=${() => setOnly('')}>All classes</button>
+      ${classes.map((c) => html`<button key=${c.id} class=${'bk-choice' + (only === c.id ? ' on' : '')} aria-pressed=${only === c.id} onClick=${() => setOnly(only === c.id ? '' : c.id)}>
         <i class="bk-swatch" style=${{ background: c.color || 'var(--accent)' }}></i>${c.name}</button>`)}
     </div>`}
     <${DateStrip} dates=${dates} value=${date} onChange=${setDate} today=${now.date} count=${(d) => list.filter((x) => x.date === d).length} />
-    <h2 class="bk-day-title">${R.relDay(date, now.date) === R.fmtDay(date) ? R.fmtLongDay(date) : `${R.relDay(date, now.date)} · ${R.fmtLongDay(date)}`}</h2>
+    <h3 class="bk-day-title">${R.relDay(date, now.date) === R.fmtDay(date) ? R.fmtLongDay(date) : html`${R.relDay(date, now.date)} <span>${R.fmtLongDay(date)}</span>`}</h3>
     ${day.length ? html`<ul class="bk-sessions">${day.map((x) => {
       const s = svc.get(x.service_id);
       const sp = spotsText(x, rules.waitlist);
       const can = !x.closed && (x.left > 0 || rules.waitlist);
       return html`<li key=${x.id}><button class="bk-session" disabled=${!can} onClick=${() => onPick({ service: s, session: x })}>
         <span class="bk-time"><b>${R.fmtTime(x.start)}</b><span>${R.fmtDuration(x.duration_min)}</span></span>
+        <${Thumb} s=${s} />
         <span class="bk-session-main">
-          <span class="bk-session-name"><i class="bk-swatch" style=${{ background: s.color || 'var(--accent)' }}></i>${s.name}</span>
-          <span class="muted small">${[x.staff_name && 'with ' + x.staff_name, x.location].filter(Boolean).join(' · ') || ' '}</span>
+          <span class="bk-session-name">${s.name}</span>
+          <span class="bk-session-sub">${[x.staff_name && 'with ' + x.staff_name, x.location].filter(Boolean).join(' · ') || ' '}</span>
         </span>
         <span class="bk-session-side">
           ${R.fmtPrice(s.price, page.business.currency) && html`<span class="bk-price">${R.fmtPrice(s.price, page.business.currency)}</span>`}
@@ -111,10 +164,11 @@ function Timetable({ page, onPick }) {
 function Appointments({ page, bookKey, onPick }) {
   const { now, rules } = page;
   const services = page.services.filter((s) => s.kind === 'appointment');
-  const [service, setService] = useState(services.length === 1 ? services[0] : null);
+  const [service, setService] = useState(null);
   const [staffId, setStaffId] = useState('');
   const [date, setDate] = useState(null);
   const [slots, setSlots] = useState(null);
+  const pickRef = useRef(null);
   const team = service ? page.team.filter((t) => (service.staff || []).includes(t.id)) : [];
   const worksOn = (d) => {
     if (!R.hoursFor(d, rules)) return false;
@@ -130,38 +184,80 @@ function Appointments({ page, bookKey, onPick }) {
     call('bookingSlots', { bookKey, serviceId: service.id, date, staffId: staffId || null }).then((x) => live && setSlots(x)).catch((e) => { if (live) { setSlots([]); toastError(e); } });
     return () => { live = false; };
   }, [service?.id, staffId, date]);
+  const choose = (s) => { setService(s); setStaffId(''); requestAnimationFrame(() => pickRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); };
+  const withNames = (s) => page.team.filter((t) => (s.staff || []).includes(t.id)).map((t) => t.name);
 
   if (!service) {
-    return html`<ul class="bk-services">${services.map((s) => html`<li key=${s.id}><button class="bk-service" onClick=${() => { setService(s); setStaffId(''); }}>
-      <span class="bk-service-top"><b><i class="bk-swatch" style=${{ background: s.color || 'var(--accent)' }}></i>${s.name}</b>
-        ${R.fmtPrice(s.price, page.business.currency) && html`<span class="bk-price">${R.fmtPrice(s.price, page.business.currency)}</span>`}</span>
-      <span class="muted small">${R.fmtDuration(s.duration_min)}${(s.staff || []).length ? ' · ' + page.team.filter((t) => s.staff.includes(t.id)).map((t) => t.name).join(', ') : ''}</span>
-      ${s.description && html`<span class="bk-desc">${s.description}</span>`}
-      <span class="bk-service-cta">Choose a time<${Icon} name="chevron" size=${16} /></span>
-    </button></li>`)}</ul>`;
+    return html`<ul class="bk-services">${services.map((s) => {
+      const src = photo(s.photo);
+      const names = withNames(s);
+      return html`<li key=${s.id}><button class=${'bk-service' + (src ? '' : ' no-photo')} onClick=${() => choose(s)} style=${{ '--c': s.color || 'var(--accent)' }}>
+        ${src && html`<span class="bk-service-media"><img src=${src} alt="" loading="lazy" decoding="async" /></span>`}
+        <span class="bk-service-body">
+          <span class="bk-service-top"><b>${s.name}</b>${R.fmtPrice(s.price, page.business.currency) && html`<span class="bk-price">${R.fmtPrice(s.price, page.business.currency)}</span>`}</span>
+          <span class="bk-service-meta">${R.fmtDuration(s.duration_min)}${names.length ? ' · with ' + (names.length > 2 ? names.slice(0, 2).join(', ') + ' and more' : names.join(' or ')) : ''}</span>
+          ${s.description && html`<span class="bk-desc">${s.description}</span>`}
+          <span class="bk-service-cta">Choose a time<${Icon} name="chevron" size=${16} /></span>
+        </span>
+      </button></li>`;
+    })}</ul>`;
   }
   const groups = slots ? [['Morning', (t) => R.toMin(t) < 720], ['Afternoon', (t) => R.toMin(t) >= 720 && R.toMin(t) < 1020], ['Evening', (t) => R.toMin(t) >= 1020]]
     .map(([label, f]) => [label, slots.filter((x) => f(x.start))]).filter(([, l]) => l.length) : [];
-  return html`
+  return html`<div class="bk-picker" ref=${pickRef}>
     <div class="bk-picked">
-      ${services.length > 1 && html`<button class="back-link" onClick=${() => setService(null)}><${Icon} name="back" size=${16} />All services</button>`}
-      <h2>${service.name}</h2>
-      <p class="muted small">${R.fmtDuration(service.duration_min)}${R.fmtPrice(service.price, page.business.currency) ? ' · ' + R.fmtPrice(service.price, page.business.currency) : ''}</p>
-      ${service.description && html`<p class="bk-desc">${service.description}</p>`}
+      <${Thumb} s=${service} size="lg" />
+      <div>
+        ${services.length > 1 && html`<button class="back-link" onClick=${() => setService(null)}><${Icon} name="back" size=${16} />All appointments</button>`}
+        <h3>${service.name}</h3>
+        <p class="bk-service-meta">${R.fmtDuration(service.duration_min)}${R.fmtPrice(service.price, page.business.currency) ? ' · ' + R.fmtPrice(service.price, page.business.currency) : ''}</p>
+        ${service.description && html`<p class="bk-desc">${service.description}</p>`}
+      </div>
     </div>
-    ${team.length > 1 && html`<div class="bk-step"><h3>Who with?</h3><div class="choice-row">
-      <button class=${'choice' + (!staffId ? ' on' : '')} onClick=${() => setStaffId('')}>Anyone</button>
-      ${team.map((t) => html`<button key=${t.id} class=${'choice' + (staffId === t.id ? ' on' : '')} onClick=${() => setStaffId(t.id)}>${t.name}</button>`)}
+    ${team.length > 1 && html`<div class="bk-step"><h4>Who with?</h4><div class="bk-filter">
+      <button class=${'bk-choice' + (!staffId ? ' on' : '')} aria-pressed=${!staffId} onClick=${() => setStaffId('')}>Anyone</button>
+      ${team.map((t) => html`<button key=${t.id} class=${'bk-choice' + (staffId === t.id ? ' on' : '')} aria-pressed=${staffId === t.id} onClick=${() => setStaffId(t.id)}>${t.name}${t.role ? html`<span>${t.role}</span>` : ''}</button>`)}
     </div></div>`}
-    <div class="bk-step"><h3>Pick a day</h3>
+    <div class="bk-step"><h4>Pick a day</h4>
       <${DateStrip} dates=${dates} value=${date} onChange=${setDate} today=${now.date} isOff=${(d) => !worksOn(d)} /></div>
-    ${date && html`<div class="bk-step"><h3>${R.fmtLongDay(date)}</h3>
+    ${date && html`<div class="bk-step"><h4>Free times · ${R.fmtLongDay(date)}</h4>
       ${slots === undefined ? html`<div class="bk-slots-loading"><div class="spinner"></div></div>`
         : slots && slots.length ? groups.map(([label, list]) => html`<div class="bk-slot-group" key=${label}><span class="bk-slot-label">${label}</span>
             <div class="bk-slots">${list.map((x) => html`<button key=${x.start} class="bk-slot" onClick=${() => onPick({ service, date, start: x.start, staffId: staffId || null,
               staffName: staffId ? team.find((t) => t.id === staffId)?.name : x.staff.length === 1 && x.staff[0] ? page.team.find((t) => t.id === x.staff[0])?.name : '' })}>${R.fmtTime(x.start)}</button>`)}</div></div>`)
         : html`<div class="bk-empty"><p>No free times this day — please try another day.</p></div>`}
-    </div>`}`;
+    </div>`}
+  </div>`;
+}
+
+// ── Where to find the studio ──────────────────────────────────────────────
+function Visit({ page }) {
+  const { business: biz, rules, now } = page;
+  const todayWd = R.weekdayOf(now.date);
+  const closedSoon = (rules.closedDates || []).filter((d) => d >= now.date && d <= R.addDays(now.date, 30)).slice(0, 4);
+  const wa = R.waLink(biz.whatsapp, 'Hi! ');
+  return html`<section id="bk-visit" class="bk-sec bk-visit" aria-labelledby="bk-visit-h">
+    <div class="bk-wrap bk-visit-grid">
+      <div class="bk-visit-where">
+        <h2 id="bk-visit-h" class="bk-eyebrow">Where to find us</h2>
+        ${biz.address ? html`<p class="bk-address">${biz.address}</p>` : html`<p class="bk-address">${biz.name || CONFIG.BRAND_NAME}</p>`}
+        <div class="bk-visit-acts">
+          ${mapsLink(biz.address) && html`<a class="btn btn-primary" href=${mapsLink(biz.address)} target="_blank" rel="noopener"><${Icon} name="external" size=${16} />Get directions</a>`}
+          ${wa && html`<a class="btn" href=${wa} target="_blank" rel="noopener"><${Icon} name="whatsapp" size=${16} />WhatsApp us</a>`}
+        </div>
+        ${rules.policy && html`<p class="bk-visit-note">${rules.policy}</p>`}
+      </div>
+      <div class="bk-hours-card">
+        <h3>Opening hours</h3>
+        <dl class="bk-week-hours">${R.WEEK.map((d) => {
+          const h = rules.hours?.[d];
+          return html`<div key=${d} class=${d === todayWd ? 'today' : ''}><dt>${R.WEEKDAY_NAMES[d]}</dt>
+            <dd>${h ? `${R.fmtTime(h.open)} – ${R.fmtTime(h.close)}` : 'Closed'}</dd></div>`;
+        })}</dl>
+        ${closedSoon.length > 0 && html`<p class="bk-visit-note">Closed on ${closedSoon.map((d) => R.fmtDay(d)).join(', ')}.</p>`}
+      </div>
+    </div>
+  </section>`;
 }
 
 // ── Your details → confirm ────────────────────────────────────────────────
@@ -180,6 +276,7 @@ function Details({ page, bookKey, pick, onBack, onDone }) {
   const when = session ? { date: session.date, start: session.start, finish: R.endOf(session.start, session.duration_min) } : { date: pick.date, start: pick.start, finish: R.endOf(pick.start, service.duration_min) };
   const withWho = session ? session.staff_name : pick.staffName;
   const price = R.fmtPrice(service.price, business.currency);
+  const src = photo(service.photo);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -203,60 +300,67 @@ function Details({ page, bookKey, pick, onBack, onDone }) {
     }
     setBusy(false);
   };
-  return html`<form class="bk-details" onSubmit=${submit} novalidate>
-    <button type="button" class="back-link" onClick=${() => onBack()}><${Icon} name="back" size=${16} />Back</button>
-    <section class="bk-summary">
-      <span class="bk-summary-swatch" style=${{ background: service.color || 'var(--accent)' }}></span>
-      <div>
-        <h2>${service.name}</h2>
-        <p><b>${R.fmtLongDay(when.date)}</b>, ${R.fmtTime(when.start)} – ${R.fmtTime(when.finish)}</p>
-        <p class="muted small">${[withWho && 'with ' + withWho, session?.location, price].filter(Boolean).join(' · ')}</p>
-        ${waitlist && html`<p class="bk-wait-note"><${Icon} name="list" size=${14} />This class is full. Join the waitlist and you'll be booked in automatically if a spot opens up.</p>`}
-      </div>
-    </section>
-    <h3 class="bk-form-title">Your details</h3>
-    <label class="field"><span class="field-label">Your name</span>
-      <input autocomplete="name" value=${f.name} onInput=${set('name')} aria-invalid=${!!errors.name} />
-      ${errors.name && html`<span class="error-text small">${errors.name}</span>`}</label>
-    <label class="field"><span class="field-label">WhatsApp number</span>
-      <input type="tel" inputmode="tel" autocomplete="tel" placeholder="012-345 6789" value=${f.phone} onInput=${set('phone')} aria-invalid=${!!errors.phone} />
-      ${errors.phone ? html`<span class="error-text small">${errors.phone}</span>` : html`<span class="field-hint">We'll message you here about your booking.</span>`}</label>
-    ${rules.askEmail && html`<label class="field"><span class="field-label">Email <span class="muted">(optional)</span></span>
-      <input type="email" autocomplete="email" value=${f.email} onInput=${set('email')} />
-      ${errors.email && html`<span class="error-text small">${errors.email}</span>`}</label>`}
-    ${(service.max_people || 1) > 1 && html`<div class="field"><span class="field-label">How many people?</span>
-      <div class="bk-stepper">
-        <button type="button" class="icon-btn" aria-label="Fewer" disabled=${f.people <= 1} onClick=${() => setF({ ...f, people: Math.max(1, f.people - 1) })}>−</button>
-        <b>${f.people}</b>
-        <button type="button" class="icon-btn" aria-label="More" disabled=${f.people >= (waitlist ? service.max_people : maxPeople)} onClick=${() => setF({ ...f, people: f.people + 1 })}>+</button>
-        <span class="muted small">${waitlist ? `up to ${service.max_people}` : `up to ${maxPeople}${fresh && maxPeople < (service.max_people || 1) ? ' (spots left)' : ''}`}</span>
-      </div></div>`}
-    <label class="field"><span class="field-label">Anything we should know? <span class="muted">(optional)</span></span>
-      <textarea rows="2" value=${f.notes} onInput=${set('notes')} placeholder=${service.kind === 'class' ? 'e.g. first time, any injuries' : 'e.g. what you\'d like to focus on'}></textarea></label>
-    ${(rules.policy || rules.cancelHours != null) && html`<div class="bk-policy">
-      ${rules.policy && html`<p>${rules.policy}</p>`}
-      <p class="muted small">${Number(rules.cancelHours) > 0 ? `Free to cancel online until ${rules.cancelHours} hour${Number(rules.cancelHours) === 1 ? '' : 's'} before.` : 'You can cancel online any time before it starts.'}
-        ${!rules.autoConfirm && ' We\'ll confirm your booking on WhatsApp.'}</p></div>`}
-    <button class="btn btn-primary btn-lg btn-block" disabled=${busy}>
-      <${Icon} name=${waitlist ? 'list' : 'check'} size=${18} />${busy ? 'One moment…' : waitlist ? 'Join the waitlist' : rules.autoConfirm ? 'Confirm booking' : 'Send booking request'}</button>
-  </form>`;
+  return html`<div class="bk-wrap bk-flow">
+    <button type="button" class="back-link" onClick=${() => onBack()}><${Icon} name="back" size=${16} />Back to the ${session ? 'timetable' : 'appointments'}</button>
+    <div class="bk-flow-grid">
+      <aside class="bk-summary">
+        ${src ? html`<span class="bk-summary-media"><img src=${src} alt="" /></span>` : html`<span class="bk-summary-band" style=${{ background: service.color || 'var(--accent)' }}></span>`}
+        <div class="bk-summary-body">
+          <span class="bk-eyebrow">${session ? 'Class' : 'Appointment'}</span>
+          <h2>${service.name}</h2>
+          <p class="bk-summary-when">${R.fmtLongDay(when.date)}<br />${R.fmtTime(when.start)} – ${R.fmtTime(when.finish)}</p>
+          <p class="bk-service-meta">${[withWho && 'with ' + withWho, session?.location, price].filter(Boolean).join(' · ')}</p>
+          ${waitlist && html`<p class="bk-wait-note"><${Icon} name="list" size=${14} />This class is full. Join the waitlist and you'll be booked in automatically if a spot opens up.</p>`}
+        </div>
+      </aside>
+      <form class="bk-details" onSubmit=${submit} novalidate>
+        <h1 class="bk-form-title">Your details</h1>
+        <label class="field"><span class="field-label">Your name</span>
+          <input autocomplete="name" value=${f.name} onInput=${set('name')} aria-invalid=${!!errors.name} />
+          ${errors.name && html`<span class="error-text small">${errors.name}</span>`}</label>
+        <label class="field"><span class="field-label">WhatsApp number</span>
+          <input type="tel" inputmode="tel" autocomplete="tel" placeholder="012-345 6789" value=${f.phone} onInput=${set('phone')} aria-invalid=${!!errors.phone} />
+          ${errors.phone ? html`<span class="error-text small">${errors.phone}</span>` : html`<span class="field-hint">We'll message you here about your booking.</span>`}</label>
+        ${rules.askEmail && html`<label class="field"><span class="field-label">Email <span class="muted">(optional)</span></span>
+          <input type="email" autocomplete="email" value=${f.email} onInput=${set('email')} />
+          ${errors.email && html`<span class="error-text small">${errors.email}</span>`}</label>`}
+        ${(service.max_people || 1) > 1 && html`<div class="field"><span class="field-label">How many people?</span>
+          <div class="bk-stepper">
+            <button type="button" class="icon-btn" aria-label="Fewer" disabled=${f.people <= 1} onClick=${() => setF({ ...f, people: Math.max(1, f.people - 1) })}>−</button>
+            <b>${f.people}</b>
+            <button type="button" class="icon-btn" aria-label="More" disabled=${f.people >= (waitlist ? service.max_people : maxPeople)} onClick=${() => setF({ ...f, people: f.people + 1 })}>+</button>
+            <span class="muted small">${waitlist ? `up to ${service.max_people}` : `up to ${maxPeople}${fresh && maxPeople < (service.max_people || 1) ? ' (spots left)' : ''}`}</span>
+          </div></div>`}
+        <label class="field"><span class="field-label">Anything we should know? <span class="muted">(optional)</span></span>
+          <textarea rows="2" value=${f.notes} onInput=${set('notes')} placeholder=${service.kind === 'class' ? 'e.g. first time, any injuries' : 'e.g. what you\'d like to focus on'}></textarea></label>
+        <p class="bk-policy">${Number(rules.cancelHours) > 0 ? `Free to cancel online until ${rules.cancelHours} hour${Number(rules.cancelHours) === 1 ? '' : 's'} before.` : 'You can cancel online any time before it starts.'}
+          ${!rules.autoConfirm && ' We\'ll confirm your booking on WhatsApp.'}</p>
+        <button class="btn btn-primary btn-lg btn-block" disabled=${busy}>
+          <${Icon} name=${waitlist ? 'list' : 'check'} size=${18} />${busy ? 'One moment…' : waitlist ? 'Join the waitlist' : rules.autoConfirm ? 'Confirm booking' : 'Send booking request'}</button>
+      </form>
+    </div>
+  </div>`;
 }
 
-function BookingCard({ b, business, children }) {
-  const st = R.BOOKING_STATUS[b.status] || R.BOOKING_STATUS.confirmed;
-  return html`<section class="bk-ticket">
-    <div class="bk-ticket-top"><span class="bk-ticket-no">${b.booking_no}</span><span class=${'pill pill-' + st.tone}>${R.CUSTOMER_STATUS[b.status] || st.label}</span></div>
-    <h2>${b.service_name}</h2>
-    <dl class="facts">
-      <dt>When</dt><dd><b>${R.fmtLongDay(b.date)}</b><br />${R.fmtTime(b.start)} – ${R.fmtTime(b.finish)}</dd>
-      ${b.staff_name && html`<dt>With</dt><dd>${b.staff_name}</dd>`}
-      ${b.location && html`<dt>Where</dt><dd>${b.location}</dd>`}
-      ${business?.address && html`<dt>Address</dt><dd>${business.address}</dd>`}
-      ${b.people > 1 && html`<dt>People</dt><dd>${b.people}</dd>`}
-      ${R.fmtPrice(b.price, b.currency) && html`<dt>Price</dt><dd>${R.fmtPrice(b.price, b.currency)}${b.people > 1 && b.price ? ' each' : ''}</dd>`}
-      <dt>Name</dt><dd>${b.customer_name}</dd>
-    </dl>
-    ${children}
+// The booking as a ticket: its photograph, its number, when and where.
+function Ticket({ b, business, children }) {
+  const src = photo(b.photo);
+  return html`<section class=${'bk-ticket' + (src ? '' : ' no-photo')}>
+    ${src ? html`<span class="bk-ticket-media"><img src=${src} alt="" /></span>` : html`<span class="bk-summary-band" style=${{ background: b.color || 'var(--accent)' }}></span>`}
+    <div class="bk-ticket-body">
+      <div class="bk-ticket-top"><span class="bk-ticket-no">${b.booking_no}</span><span class=${'pill pill-' + (R.BOOKING_STATUS[b.status]?.tone || 'info')}>${R.CUSTOMER_STATUS[b.status] || 'Booked'}</span></div>
+      <h2>${b.service_name}</h2>
+      <p class="bk-summary-when">${R.fmtLongDay(b.date)} · ${R.fmtTime(b.start)} – ${R.fmtTime(b.finish)}</p>
+      <dl class="facts">
+        ${b.staff_name && html`<dt>With</dt><dd>${b.staff_name}</dd>`}
+        ${b.location && html`<dt>Room</dt><dd>${b.location}</dd>`}
+        ${business?.address && html`<dt>Where</dt><dd>${business.address}</dd>`}
+        ${b.people > 1 && html`<dt>People</dt><dd>${b.people}</dd>`}
+        ${R.fmtPrice(b.price, b.currency) && html`<dt>Price</dt><dd>${R.fmtPrice(b.price, b.currency)}${b.people > 1 && b.price ? ' each' : ''}</dd>`}
+        <dt>Name</dt><dd>${b.customer_name}</dd>
+      </dl>
+    </div>
+    ${children && html`<div class="bk-ticket-foot">${children}</div>`}
   </section>`;
 }
 
@@ -264,51 +368,60 @@ function Done({ page, result, onAgain }) {
   const b = result.booking;
   const link = pageUrl('book.html', 'm=' + result.manageKey);
   const first = String(b.customer_name || '').split(/\s+/)[0];
-  const title = b.status === 'waitlist' ? `You're on the waitlist${first ? ', ' + first : ''}` : b.status === 'pending' ? `Request sent${first ? ', ' + first : ''}!` : `You're booked${first ? ', ' + first : ''}!`;
+  const title = b.status === 'waitlist' ? `You're on the waitlist${first ? ', ' + first : ''}` : b.status === 'pending' ? `Request sent${first ? ', ' + first : ''}` : `You're booked${first ? ', ' + first : ''}`;
   const sub = b.status === 'waitlist' ? 'If a spot opens up you\'ll be booked in automatically, and we\'ll let you know on WhatsApp.'
     : b.status === 'pending' ? 'We\'ll confirm your booking on WhatsApp shortly.' : 'See you there. Keep your booking number handy.';
   const wa = R.waLink(page.business.whatsapp, `Hi! About my booking ${b.booking_no} (${b.service_name}, ${R.fmtDay(b.date)} ${R.fmtTime(b.start)}): `);
-  return html`<div class="bk-done">
-    <div class="done-icon"><${Icon} name=${b.status === 'waitlist' ? 'list' : 'check'} size=${30} /></div>
-    <h1>${title}</h1>
-    <p class="muted">${sub}</p>
-    <${BookingCard} b=${b} business=${page.business}>
+  return html`<div class="bk-wrap bk-flow bk-done">
+    <div class="bk-done-head" data-enter>
+      <span class="done-icon"><${Icon} name=${b.status === 'waitlist' ? 'list' : 'check'} size=${28} /></span>
+      <h1>${title}</h1>
+      <p>${sub}</p>
+    </div>
+    <${Ticket} b=${b} business=${page.business}>
       <div class="bk-ticket-actions">
         ${b.status !== 'waitlist' && html`<button class="btn" onClick=${() => downloadIcs(b, page.business.name, page.rules.tz, page.business.address)}><${Icon} name="calendar" size=${16} />Add to calendar</button>`}
         <a class="btn" href=${link}><${Icon} name="edit" size=${16} />View or cancel</a>
+        ${wa && html`<a class="btn" href=${wa} target="_blank" rel="noopener"><${Icon} name="whatsapp" size=${16} />Message us</a>`}
       </div>
-      <p class="muted small">Your booking link (to check or cancel later): <a class="link break" href=${link}>${link.replace(/^https?:\/\//, '')}</a></p>
+      <p class="bk-ticket-link">Your booking link: <a class="link break" href=${link}>${link.replace(/^https?:\/\//, '')}</a></p>
     <//>
-    ${wa && html`<a class="btn btn-wa btn-block" href=${wa} target="_blank" rel="noopener"><${Icon} name="whatsapp" size=${16} />Message us on WhatsApp</a>`}
-    <button class="btn btn-ghost btn-block" onClick=${onAgain}><${Icon} name="plus" size=${16} />Book something else</button>
+    <button class="btn btn-ghost bk-again" onClick=${onAgain}><${Icon} name="plus" size=${16} />Book something else</button>
   </div>`;
 }
 
 function MyBookings({ today }) {
   const [list, setList] = useState(() => readMine().filter((x) => x.date >= today && x.status !== 'cancelled'));
   if (!list.length) return null;
-  return html`<section class="bk-mine"><h3>Your bookings</h3>
+  return html`<div class="bk-wrap"><section class="bk-mine" aria-label="Your bookings"><h2 class="bk-eyebrow">Your bookings</h2>
     <ul>${list.slice(0, 4).map((x) => html`<li key=${x.key}><a href=${pageUrl('book.html', 'm=' + x.key)}>
-      <span><b>${x.what}</b><span class="muted small"> · ${R.relDay(x.date, today)}, ${R.fmtTime(x.start)}</span></span><${Icon} name="chevron" size=${16} /></a></li>`)}</ul>
-    <button class="link small" onClick=${() => { saveMine([]); setList([]); }}>Clear this list</button></section>`;
+      <span><b>${x.what}</b><span class="muted"> · ${R.relDay(x.date, today)}, ${R.fmtTime(x.start)}</span></span><${Icon} name="chevron" size=${16} /></a></li>`)}</ul>
+    <button class="link small" onClick=${() => { saveMine([]); setList([]); }}>Clear this list</button></section></div>`;
 }
 
-function Header({ business }) {
+function Top({ business, sections }) {
   const wa = R.waLink(business.whatsapp, 'Hi! ');
-  return html`<header class="bk-head">
-    <${Brand} name=${business.name} />
-    ${wa && html`<a class="btn btn-sm btn-ghost" href=${wa} target="_blank" rel="noopener" aria-label="WhatsApp us"><${Icon} name="whatsapp" size=${16} />WhatsApp</a>`}
-  </header>`;
+  return html`<header class="bk-top"><div class="bk-wrap bk-top-row">
+    <a class="bk-top-brand" href=${location.pathname + location.search + location.hash} onClick=${(e) => { e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }); }}><${Brand} name=${business.name} /></a>
+    ${sections && html`<nav class="bk-top-nav" aria-label="Sections">${sections.map(([id, label]) => html`<button key=${id} class="bk-top-link" onClick=${() => jump(id)}>${label}</button>`)}</nav>`}
+    ${wa && html`<a class="btn btn-sm bk-top-wa" href=${wa} target="_blank" rel="noopener" aria-label="WhatsApp us"><${Icon} name="whatsapp" size=${16} /><span>WhatsApp</span></a>`}
+  </div></header>`;
+}
+
+function Foot({ business }) {
+  return html`<footer class="bk-foot"><div class="bk-wrap">
+    <p><b>${business.name || CONFIG.BRAND_NAME}</b>${business.address ? ' · ' + area(business.address) : ''}</p>
+    <p class="bk-foot-small">Online booking by ${CONFIG.BRAND_NAME}${DEMO_CREDITS ? html`<br />${DEMO_CREDITS}` : ''}</p>
+  </div></footer>`;
 }
 
 function DemoNote() {
-  return DEMO ? html`<div class="demo-banner"><${Icon} name="alert" size=${16} /><span><b>Demo</b> — sample studio. Bookings are saved only in this browser.</span></div>` : null;
+  return DEMO ? html`<div class="bk-demo" role="note"><${Icon} name="alert" size=${14} /><span><b>Demo</b> — a sample studio. Bookings are saved only in this browser.</span></div>` : null;
 }
 
 // ── The page ───────────────────────────────────────────────────────────────
 function BookPage({ bookKey }) {
   const [page, setPage] = useState(undefined);
-  const [tab, setTab] = useState(null);
   const [pick, setPick] = useState(null);
   const [done, setDone] = useState(null);
   const [nonce, setNonce] = useState(0);
@@ -326,26 +439,39 @@ function BookPage({ bookKey }) {
   }
   const hasClasses = page.services.some((s) => s.kind === 'class');
   const hasAppts = page.services.some((s) => s.kind === 'appointment');
-  const current = tab || (hasClasses ? 'class' : 'appointment');
-  let body;
-  if (done) body = html`<${Done} page=${page} result=${done} onAgain=${() => { setDone(null); setPick(null); load(); scrollTo({ top: 0 }); }} />`;
-  else if (pick) body = html`<${Details} page=${page} bookKey=${bookKey} pick=${pick} onBack=${back}
-    onDone=${(r) => { setDone(r); if (history.state?.bk === 'details') history.replaceState(null, ''); scrollTo({ top: 0, behavior: 'smooth' }); }} />`;
-  else if (!hasClasses && !hasAppts) body = html`<div class="bk-empty"><p>Nothing to book just yet — please check back soon.</p></div>`;
-  else {
-    body = html`
-      ${page.business.about && html`<p class="bk-about">${page.business.about}</p>`}
-      <${MyBookings} today=${page.now.date} />
-      ${hasClasses && hasAppts && html`<div class="segmented-toggle bk-tabs" role="tablist">
-        <button role="tab" aria-selected=${current === 'class'} class=${current === 'class' ? 'on' : ''} onClick=${() => setTab('class')}><${Icon} name="calendar" size=${16} />Classes</button>
-        <button role="tab" aria-selected=${current === 'appointment'} class=${current === 'appointment' ? 'on' : ''} onClick=${() => setTab('appointment')}><${Icon} name="clock" size=${16} />Appointments</button>
-      </div>`}
-      ${current === 'class' ? html`<${Timetable} key=${'t' + nonce} page=${page} onPick=${choose} />` : html`<${Appointments} key=${'a' + nonce} page=${page} bookKey=${bookKey} onPick=${choose} />`}`;
+  if (done || pick) {
+    return html`<div class="portal bk-portal">
+      <${DemoNote} />
+      <${Top} business=${page.business} />
+      <main class="bk-main">
+        ${done ? html`<${Done} page=${page} result=${done} onAgain=${() => { setDone(null); setPick(null); load(); scrollTo({ top: 0 }); }} />`
+          : html`<${Details} page=${page} bookKey=${bookKey} pick=${pick} onBack=${back}
+              onDone=${(r) => { setDone(r); if (history.state?.bk === 'details') history.replaceState(null, ''); scrollTo({ top: 0, behavior: 'smooth' }); }} />`}
+      </main>
+      <${Foot} business=${page.business} />
+    </div>`;
   }
+  const sections = [hasClasses && ['bk-classes', 'Classes'], hasAppts && ['bk-appts', 'Appointments'], ['bk-visit', 'Visit']].filter(Boolean);
   return html`<div class="portal bk-portal">
-    <${Header} business=${page.business} />
-    <main class="bk-main"><${DemoNote} />${body}
-      ${page.business.address && !pick && !done && html`<p class="muted small center bk-foot"><${Icon} name="tag" size=${12} /> ${page.business.address}</p>`}</main>
+    <${DemoNote} />
+    <${Top} business=${page.business} sections=${sections} />
+    <main class="bk-main">
+      <${Hero} page=${page} hasClasses=${hasClasses} hasAppts=${hasAppts} />
+      <${MyBookings} today=${page.now.date} />
+      ${!hasClasses && !hasAppts && html`<div class="bk-wrap"><div class="bk-empty"><p>Nothing to book just yet — please check back soon.</p></div></div>`}
+      ${hasClasses && html`<section id="bk-classes" class="bk-sec" aria-labelledby="bk-classes-h"><div class="bk-wrap">
+        <header class="bk-sec-head"><h2 id="bk-classes-h">Class timetable</h2>
+          <p>Pick a day, then a class. Book up to ${page.rules.maxDaysAhead} days ahead.</p></header>
+        <${Timetable} key=${'t' + nonce} page=${page} onPick=${choose} />
+      </div></section>`}
+      ${hasAppts && html`<section id="bk-appts" class="bk-sec" aria-labelledby="bk-appts-h"><div class="bk-wrap">
+        <header class="bk-sec-head"><h2 id="bk-appts-h">Appointments</h2>
+          <p>Choose a service, then a free time${page.team.length > 1 ? ' with the person you like' : ''}.</p></header>
+        <${Appointments} key=${'a' + nonce} page=${page} bookKey=${bookKey} onPick=${choose} />
+      </div></section>`}
+      <${Visit} page=${page} />
+    </main>
+    <${Foot} business=${page.business} />
   </div>`;
 }
 
@@ -367,19 +493,24 @@ function ManagePage({ manageKey }) {
   const wa = R.waLink(m.business.whatsapp, `Hi! About my booking ${b.booking_no} (${b.service_name}, ${R.fmtDay(b.date)} ${R.fmtTime(b.start)}): `);
   const over = ['checked_in', 'no_show'].includes(b.status) || b.date < m.now.date;
   return html`<div class="portal bk-portal">
-    <${Header} business=${m.business} />
-    <main class="bk-main"><${DemoNote} />
-      <h1 class="bk-manage-title">Your booking</h1>
-      <${BookingCard} b=${b} business=${m.business}>
-        ${b.status !== 'cancelled' && !over && html`<div class="bk-ticket-actions">
-          <button class="btn" onClick=${() => downloadIcs(b, m.business.name, m.tz, m.business.address)}><${Icon} name="calendar" size=${16} />Add to calendar</button>
-          ${m.canCancel && html`<button class="btn btn-ghost-danger" disabled=${busy} onClick=${cancel}><${Icon} name="x" size=${16} />Cancel booking</button>`}
-        </div>`}
-        ${b.status !== 'cancelled' && !over && !m.canCancel && html`<p class="muted small">It's too late to cancel online (${m.cancelHours} hour${Number(m.cancelHours) === 1 ? '' : 's'} before). Please message us instead.</p>`}
-      <//>
-      ${wa && html`<a class="btn btn-wa btn-block" href=${wa} target="_blank" rel="noopener"><${Icon} name="whatsapp" size=${16} />Message us on WhatsApp</a>`}
-      ${m.bookKey && html`<a class="btn btn-ghost btn-block" href=${pageUrl('book.html', m.bookKey)}><${Icon} name="plus" size=${16} />${b.status === 'cancelled' ? 'Book another time' : 'Book something else'}</a>`}
+    <${DemoNote} />
+    <${Top} business=${m.business} />
+    <main class="bk-main">
+      <div class="bk-wrap bk-flow bk-done">
+        <h1 class="bk-manage-title">Your booking</h1>
+        <${Ticket} b=${b} business=${m.business}>
+          ${b.status !== 'cancelled' && !over && html`<div class="bk-ticket-actions">
+            <button class="btn" onClick=${() => downloadIcs(b, m.business.name, m.tz, m.business.address)}><${Icon} name="calendar" size=${16} />Add to calendar</button>
+            ${wa && html`<a class="btn" href=${wa} target="_blank" rel="noopener"><${Icon} name="whatsapp" size=${16} />Message us</a>`}
+            ${m.canCancel && html`<button class="btn btn-ghost-danger" disabled=${busy} onClick=${cancel}><${Icon} name="x" size=${16} />Cancel booking</button>`}
+          </div>`}
+          ${b.status !== 'cancelled' && !over && !m.canCancel && html`<p class="bk-ticket-link">It's too late to cancel online (${m.cancelHours} hour${Number(m.cancelHours) === 1 ? '' : 's'} before). Please message us instead.</p>`}
+          ${(b.status === 'cancelled' || over) && wa && html`<div class="bk-ticket-actions"><a class="btn" href=${wa} target="_blank" rel="noopener"><${Icon} name="whatsapp" size=${16} />Message us</a></div>`}
+        <//>
+        ${m.bookKey && html`<a class="btn btn-ghost bk-again" href=${pageUrl('book.html', m.bookKey)}><${Icon} name="plus" size=${16} />${b.status === 'cancelled' ? 'Book another time' : 'Book something else'}</a>`}
+      </div>
     </main>
+    <${Foot} business=${m.business} />
   </div>`;
 }
 

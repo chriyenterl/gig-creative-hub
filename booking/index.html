@@ -1,37 +1,15 @@
 <!doctype html>
-<html lang="en" data-hub="booking">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
-  <script>var t = new URLSearchParams(location.search).get('theme'); if (t) document.documentElement.dataset.theme = t;</script>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
-  <meta name="referrer" content="no-referrer" />
-  <title>GIG Booking Hub</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%237a4e62'/%3E%3Ctext x='16' y='22' font-family='Arial,sans-serif' font-weight='700' font-size='16' text-anchor='middle' fill='%23f1eae0'%3EG%3C/text%3E%3C/svg%3E" />
-  <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#f1eae0" />
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1c1719" />
-  <link rel="apple-touch-icon" href="../icons/booking-180.png" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-title" content="Booking Hub" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400..600&family=Jost:wght@400..600&family=DM+Mono:wght@400;500&display=swap" />
-  <link rel="stylesheet" href="../css/styles.css" />
+  <title>The Booking Hub has moved</title>
+  <!-- The Booking Hub moved to its own site. This page sends old links (and their #…) there. -->
+  <script>location.replace('https://chriyenterl.github.io/gig-booking-hub/index.html' + location.search + location.hash);</script>
+  <style>body{font-family:system-ui,sans-serif;background:#f1eae0;color:#2e2529;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px;text-align:center}a{color:#6b4256}</style>
 </head>
 <body>
-  <div id="app"><div class="loading" data-boot><div class="spinner"></div></div></div>
-  <noscript><p style="padding:24px">Please turn on JavaScript to use this page.</p></noscript>
-  <script type="module" src="../js/booking/app.js"></script>
-  <script>
-    // If the app hasn't started after 15s (e.g. blocked network), say so instead of spinning forever.
-    setTimeout(function () {
-      var boot = document.querySelector('[data-boot]');
-      if (boot) boot.outerHTML = '<div class="auth-page"><div class="auth-card card"><h1>Still loading…</h1>' +
-        '<p class="muted">Please check your internet connection and refresh the page.</p></div></div>';
-    }, 15000);
-  </script>
+  <p>The Booking Hub has moved to <a href="https://chriyenterl.github.io/gig-booking-hub/index.html">its own site</a>.</p>
 </body>
 </html>

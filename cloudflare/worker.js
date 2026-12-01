@@ -3,7 +3,7 @@
  *  GIG Creative Hub — backend on Cloudflare
  *
  *  A Cloudflare Worker (this file) with:
- *    • D1  (binding "DB")    — all the data: talents, links, approvals, usage, print orders, bookings…
+ *    • D1  (binding "DB")    — all the data: talents, links, approvals, usage, print orders…
  *    • R2  (binding "FILES") — all the files: photos, videos, brand kit, creator uploads, print artwork
  *
  *  It answers the same actions as google-apps-script/Code.gs, so the website works
@@ -18,9 +18,6 @@
  *  Setup and deploy: see README.md → "Going live on Cloudflare".
  * ============================================================================
  */
-
-import { createBookingEngine, BookingError } from '../js/booking/engine.js';
-import { fmtDay as bkDay, fmtTime as bkTime } from '../js/booking/rules.js';
 
 const TOKEN_DAYS = 30;           // how long a team login lasts
 const PBKDF2_ROUNDS = 20000;     // password hashing strength (kept modest for the free plan's CPU limit)
@@ -55,24 +52,8 @@ const SCHEMA = {
   print_staff:  { cols: ['id', 'name', 'login_name', 'email', 'pass_hash', 'pass_salt', 'status', 'link_key', 'is_active', 'hub_access',
                          'reset_hash', 'reset_exp', 'shared', 'requested_at', 'last_used_at', 'created_at'], bool: ['is_active', 'hub_access', 'shared'] },
   // Phones and computers that get a notification for every new order (even with the app closed).
-  // hub = 'booking' for Booking Hub alerts (new bookings); empty for the Print Hub.
+  // hub = 'booking' marks devices from the old Booking Hub (it moved to its own server); they get no alerts here.
   push_subs:    { cols: ['id', 'endpoint', 'p256dh', 'auth', 'who', 'device', 'access', 'ref', 'key_hash', 'hub', 'created_at'] },
-  // ── Booking Hub (rules in js/booking/engine.js) ──
-  // Classes and appointment services customers can book; staff = ids from the booking team (settings).
-  bk_services:  { cols: ['id', 'kind', 'name', 'description', 'duration_min', 'price', 'capacity', 'max_people', 'buffer_min', 'staff', 'color',
-                         'photo', 'is_active', 'sort_order', 'created_at', 'updated_at'],
-                  num: ['duration_min', 'price', 'capacity', 'max_people', 'buffer_min', 'sort_order'], arr: ['staff'], bool: ['is_active'] },
-  // The class timetable: one row per class (repeat_id ties a weekly series together).
-  bk_sessions:  { cols: ['id', 'service_id', 'date', 'start', 'duration_min', 'staff_id', 'capacity', 'location', 'status', 'repeat_id', 'note',
-                         'created_at', 'updated_at'], num: ['duration_min', 'capacity'] },
-  bk_bookings:  { cols: ['id', 'booking_no', 'kind', 'service_id', 'service_name', 'session_id', 'staff_id', 'staff_name', 'date', 'start', 'finish',
-                         'people', 'price', 'location', 'customer_id', 'customer_name', 'phone', 'email', 'notes', 'internal_notes', 'status', 'paid',
-                         'pay_method', 'pass_id', 'manage_key', 'source', 'created_by', 'reminded_at', 'history', 'created_at', 'updated_at'],
-                  num: ['people', 'price'], bool: ['paid'], json: ['history'] },
-  bk_customers: { cols: ['id', 'name', 'phone', 'email', 'notes', 'created_at', 'updated_at'] },
-  // Packages / memberships a customer bought: credits (empty = unlimited) used by their bookings.
-  bk_passes:    { cols: ['id', 'customer_id', 'name', 'credits', 'used', 'expires_on', 'price', 'for_kind', 'note', 'status', 'created_by',
-                         'created_at', 'updated_at'], num: ['credits', 'used', 'price'] },
 };
 
 const DEFAULTS = {
@@ -85,11 +66,6 @@ const DEFAULTS = {
   print_orders: { status: 'new', history: [] },
   print_staff:  { is_active: true, hub_access: false, status: 'approved' },
   push_subs:    {},
-  bk_services:  { is_active: true, staff: [] },
-  bk_sessions:  { status: 'scheduled' },
-  bk_bookings:  { people: 1, paid: false, history: [] },
-  bk_customers: {},
-  bk_passes:    { used: 0, status: 'active' },
 };
 
 const INDEXES = [
@@ -102,12 +78,6 @@ const INDEXES = [
   'CREATE UNIQUE INDEX IF NOT EXISTS print_staff_login ON print_staff (login_name)',
   'CREATE UNIQUE INDEX IF NOT EXISTS print_staff_email ON print_staff (email)',
   'CREATE UNIQUE INDEX IF NOT EXISTS push_subs_endpoint ON push_subs (endpoint)',
-  'CREATE INDEX IF NOT EXISTS bk_sessions_date ON bk_sessions (date)',
-  'CREATE INDEX IF NOT EXISTS bk_bookings_date ON bk_bookings (date)',
-  'CREATE INDEX IF NOT EXISTS bk_bookings_session ON bk_bookings (session_id)',
-  'CREATE INDEX IF NOT EXISTS bk_bookings_customer ON bk_bookings (customer_id)',
-  'CREATE UNIQUE INDEX IF NOT EXISTS bk_bookings_manage ON bk_bookings (manage_key)',
-  'CREATE INDEX IF NOT EXISTS bk_customers_phone ON bk_customers (phone)',
 ];
 
 const SEED_SEASONS = [
@@ -116,8 +86,7 @@ const SEED_SEASONS = [
 
 // File keys in R2 start with one of these folders. previews/ holds the small copies of library photos
 // (thumb_path for the grid, preview_path for the details view) — originals are never changed.
-// booking/ holds the Booking Hub's photos (the booking page's cover, one per class or service).
-const FOLDERS = ['final/', 'raw/', 'brand/', 'creators/', 'print/', 'previews/', 'booking/'];
+const FOLDERS = ['final/', 'raw/', 'brand/', 'creators/', 'print/', 'previews/'];
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -197,7 +166,6 @@ async function route(req, ctx) {
   if (a === 'linkSubmit') return linkSubmit(req);
   if (a === 'linkSubmissions') return linkSubmissions(req.linkToken);
   if (a.startsWith('print')) return printRoute(req, ctx);
-  if (a.startsWith('booking') || a.startsWith('bk')) return bookingRoute(req, ctx);
 
   // ── Team only ──
   const me = await verify(req.token);
@@ -1733,7 +1701,7 @@ async function pushTest(endpoint) {
 }
 
 // Devices whose access still works: a turned-off staff link pauses its alerts; a changed or deleted link ends them.
-// hub: 'print' (the Print Hub's devices), 'booking' (the Booking Hub's) or nothing for all of them.
+// hub: 'print' for the Print Hub's devices (leaving out any left from the old Booking Hub), or nothing for all of them.
 async function allowedSubs(hub = null) {
   const subs = (await DB.prepare('SELECT * FROM push_subs').all()).results
     .filter((x) => !hub || (hub === 'booking' ? x.hub === 'booking' : x.hub !== 'booking'));
@@ -1769,119 +1737,6 @@ async function pushNewOrder(o, except = null) {
   const waiting = (await DB.prepare("SELECT COUNT(*) AS n FROM print_orders WHERE status = 'new'").first()).n; // number on the app icon
   const data = { title: `New order ${o.order_no}`, body: [who, what, due ? 'due ' + due : ''].filter(Boolean).join(' — '), orderId: o.id, tag: o.id, at: Date.now(), badge: waiting };
   await Promise.all(subs.map((sub) => sendPush(sub, data)));
-}
-
-// ════════════════════════════════════════════════════════════════════════════
-//  Booking Hub — classes and appointments (like Rezerv). The rules live in js/booking/engine.js,
-//  shared with the demo; this part stores the data in D1 and decides who may do what.
-//
-//  Customers (booking/book.html#<booking link key>) see the timetable, free times and their own booking.
-//  The team (everyone who signs in) runs the day: check-ins, bookings, customers, passes.
-//  Owners also change the setup (classes & services, hours, rules, booking link).
-// ════════════════════════════════════════════════════════════════════════════
-const BK_TABLES = ['bk_services', 'bk_sessions', 'bk_bookings', 'bk_customers', 'bk_passes'];
-const bkTable = (t) => { if (!BK_TABLES.includes(t)) fail('Unknown table: ' + t); return t; };
-const d1BookingStore = {
-  async getSettings() { try { return JSON.parse(await getSetting('BOOKING_SETTINGS')) || null; } catch { return null; } },
-  async createSettings(st) { await DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('BOOKING_SETTINGS', ?)").bind(JSON.stringify(st)).run(); },
-  async saveSettings(st) { await setSetting('BOOKING_SETTINGS', JSON.stringify(st)); },
-  async rows(t, where = {}) {
-    bkTable(t);
-    const parts = [], binds = [];
-    for (const [k, v] of Object.entries(where || {})) {
-      if (!SCHEMA[t].cols.includes(k)) fail('Unknown column: ' + k);
-      if (v && typeof v === 'object') {
-        if (v.gte !== undefined) { parts.push(`${k} >= ?`); binds.push(toDb(t, k, v.gte)); }
-        if (v.lte !== undefined) { parts.push(`${k} <= ?`); binds.push(toDb(t, k, v.lte)); }
-      } else if (v === null) parts.push(`${k} IS NULL`);
-      else { parts.push(`${k} = ?`); binds.push(toDb(t, k, v)); }
-    }
-    return readTable(t, parts.length ? 'WHERE ' + parts.join(' AND ') : '', ...binds);
-  },
-  get: (t, id) => getRow(bkTable(t), id),
-  insert: (t, row) => insertRow(bkTable(t), row),
-  update: (t, id, patch) => updateRow(bkTable(t), id, patch),
-  remove: (t, ids) => deleteRows(bkTable(t), ids),
-  async nextNo() { // B-1001, B-1002… — one counter, so two bookings never get the same number
-    await DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('BK_NEXT_NO', '1000')").run();
-    const r = await DB.prepare("UPDATE settings SET value = CAST(value AS INTEGER) + 1 WHERE key = 'BK_NEXT_NO' RETURNING value").first();
-    return Number(r.value);
-  },
-};
-let bkEngine = null;
-const bookingEngine = () => (bkEngine ||= createBookingEngine(d1BookingStore, { countryCode: String(ENV.WHATSAPP_COUNTRY_CODE || '60') }));
-
-// Who is using the Booking Hub: an owner (email + password) or a team member (name + passcode).
-async function bookingActor(req) {
-  if (!req.token) fail('Please sign in.', 'AUTH');
-  const m = await verify(req.token);
-  if (m.viaLink) return { role: 'staff', who: m.name || 'Team', access: 'staff', ref: m.staffId, keyHash: await sha256(m.linkKey), passcode: m.passcode, hub: m.hub };
-  return { role: 'owner', who: m.name || m.email, access: 'team', ref: m.email, hub: true };
-}
-
-async function bookingRoute(req, ctx) {
-  const a = req.action;
-  const engine = bookingEngine();
-  try {
-    // ── Customers ──
-    if (engine.isPublic(a)) {
-      if (a === 'bookingCreate') {
-        const g = await guard('bkip:' + req._ip, 30, 'Too many bookings from this connection — please wait 15 minutes, or message us to book.');
-        await g.count();
-      }
-      const r = await engine.run(a, req, null);
-      if (r.events.length) ctx.waitUntil(pushBookingEvents(r.events).catch((e) => console.error(e)));
-      return r.data;
-    }
-    // ── The team ──
-    const actor = await bookingActor(req);
-    switch (a) {
-      case 'bkMe': return { role: actor.role, name: actor.who, passcode: !!actor.passcode, hub: !!actor.hub, pushKey: (await vapid()).publicKey };
-      case 'bkPushSubscribe': return pushSubscribe(actor, req.subscription || {}, req.device, 'booking');
-      case 'bkPushUnsubscribe': await DB.prepare("DELETE FROM push_subs WHERE endpoint = ? AND hub = 'booking'").bind(String(req.endpoint || '')).run(); return true;
-      case 'bkPushTest': {
-        const r = await DB.prepare("SELECT * FROM push_subs WHERE endpoint = ? AND hub = 'booking'").bind(String(req.endpoint || '')).first();
-        if (!r) return { ok: false, detail: 'This device isn\'t subscribed yet.' };
-        return sendPush(r, { title: 'Booking alerts are on', body: 'You\'ll get a notification like this for every new online booking — even when the app is closed.', tag: 'gig-bk-test' });
-      }
-    }
-    if (a === 'bkStartUpload') { // owners add photos for the booking page (shrunk in the browser first)
-      if (actor.role !== 'owner') fail('Only owners can change the booking setup.');
-      if (!/^image\/(jpeg|png|webp)$/.test(String(req.mimeType || ''))) fail('Pick a photo (JPEG, PNG or WebP).');
-      if (Number(req.size) > 15e6) fail('That photo is too big.');
-      return startUpload('booking/', req, 'team');
-    }
-    if (!engine.handles(a)) fail('Unknown action: ' + a);
-    // A photo that's replaced or removed is deleted from storage once the change is saved.
-    const photoBefore = a === 'bkSettingsSave' ? (await d1BookingStore.getSettings())?.cover
-      : a === 'bkServiceSave' || a === 'bkServiceDelete' ? (await getRow('bk_services', String((a === 'bkServiceSave' ? req.service?.id : req.id) || '')))?.photo : null;
-    const r = await engine.run(a, req, actor);
-    const photoAfter = a === 'bkSettingsSave' ? r.data?.cover : a === 'bkServiceSave' ? r.data?.photo : null;
-    if (photoBefore && photoBefore !== photoAfter && String(photoBefore).startsWith('booking/')) ctx.waitUntil(removeFiles([photoBefore]).catch((e) => console.error(e)));
-    const promoted = r.events.filter((e) => e.type === 'promoted');
-    if (promoted.length) ctx.waitUntil(pushBookingEvents(promoted, actor).catch((e) => console.error(e)));
-    return { data: r.data, changes: r.changes, removed: r.removed, events: r.events.map((e) => ({ type: e.type, id: e.booking.id })) };
-  } catch (e) {
-    if (e instanceof BookingError) throw new AppError(e.message, e.code);
-    throw e;
-  }
-}
-
-// Notifications on the team's phones: a new online booking, a customer cancelling, someone off the waitlist.
-async function pushBookingEvents(events, except = null) {
-  const subs = (await allowedSubs('booking')).filter((sub) => !except || !(sub.access === except.access && (sub.ref || null) === (except.ref || null)));
-  if (!subs.length) return;
-  for (const e of events) {
-    const b = e.booking;
-    const when = `${bkDay(b.date)}, ${bkTime(b.start)}`;
-    const party = Number(b.people) > 1 ? ` (${b.people} people)` : '';
-    const data = e.type === 'new'
-      ? { title: b.status === 'waitlist' ? `Waitlist ${b.booking_no}: ${b.service_name}` : b.status === 'pending' ? `To approve: booking ${b.booking_no}` : `New booking ${b.booking_no}`,
-          body: `${b.customer_name} — ${b.service_name}, ${when}${party}` }
-      : e.type === 'cancelled' ? { title: `Cancelled ${b.booking_no}`, body: `${b.customer_name} cancelled ${b.service_name}, ${when}${party}` }
-      : { title: `Off the waitlist: ${b.customer_name}`, body: `${b.service_name}, ${when} — a spot opened up. WhatsApp them to let them know.` };
-    await Promise.all(subs.map((sub) => sendPush(sub, { ...data, tag: b.id, at: Date.now(), url: 'index.html#/booking/' + b.id })));
-  }
 }
 
 // ════════════════════════════════════════════════════════════════════════════

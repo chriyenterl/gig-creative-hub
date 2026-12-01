@@ -231,14 +231,6 @@ export function createCloudflareBackend(cfg, { portal = false } = {}) {
       },
     },
 
-    // ── Booking Hub: classes and appointments (rules in js/booking/engine.js) ──
-    booking: {
-      call(action, args = {}) { return call(action, args); },
-      // A photo for the booking page (owners). Resolves to its key, saved with the class, service or cover.
-      upload(file, onProgress) { return sendFile('bkStartUpload', {}, file, onProgress); },
-      photoUrl: (key) => fileUrl(key),
-    },
-
     portal: {
       linkInfo(linkToken) { return call('linkInfo', { linkToken }); },
       submit(linkToken, m) {

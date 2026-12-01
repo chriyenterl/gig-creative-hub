@@ -37,7 +37,8 @@ export const PAY_METHODS = [
 ];
 export const payLabel = (id) => PAY_METHODS.find((p) => p.id === id)?.label || '';
 
-export const COLORS = ['#d0106f', '#2a78d6', '#1f8a5b', '#e0773f', '#c2410c', '#0f766e', '#a16207', '#475569'];
+// Muted to sit with the beige and old-mauve booking pages: mauve, dusty blue, sage, clay, rosewood, teal, ochre, warm grey.
+export const COLORS = ['#7a4e62', '#5b7896', '#6b8a5c', '#b9784e', '#a4565b', '#4f7a74', '#a8873f', '#6b6164'];
 
 // ── Messages the team sends on WhatsApp (editable in Setup → Messages) ─────
 export const DEFAULT_MESSAGES = {

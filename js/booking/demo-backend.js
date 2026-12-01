@@ -4,7 +4,7 @@ import { createMemoryStore } from './memory-store.js';
 import { createBookingEngine } from './engine.js';
 import * as R from './rules.js';
 
-const KEY = 'gig-booking-demo-v2';
+const KEY = 'gig-booking-demo-v3';
 // Stand-in photographs for the sample studio (Wikimedia Commons). Shown in one line under the demo booking page.
 export const DEMO_CREDITS = 'Demo photographs from Wikimedia Commons: Eelco van Wieringen (CC BY-SA 4.0), Shixart1985 (CC BY 2.0), '
   + 'Ajrehman (CC BY 3.0), Nenad Stojkovic (CC BY 2.0), Azoma (CC BY-SA 4.0), Femivaco (CC BY 4.0).';
@@ -66,17 +66,17 @@ async function seed(engine, store, owner) {
   await store.saveSettings({ ...s, bookKey: 'demo' }); // the demo booking page is book.html?demo#demo
 
   const svc = async (x) => run('bkServiceSave', { service: x });
-  const yoga = await svc({ kind: 'class', name: 'Morning Yoga Flow', duration_min: 60, price: 35, capacity: 12, max_people: 2, staff: ['aina'], color: '#1f8a5b', photo: 'demo/yoga.jpg',
+  const yoga = await svc({ kind: 'class', name: 'Morning Yoga Flow', duration_min: 60, price: 35, capacity: 12, max_people: 2, staff: ['aina'], color: '#6b8a5c', photo: 'demo/yoga.jpg',
     description: 'A gentle, energising flow to start the day. All levels welcome — mats provided.' });
-  const pilates = await svc({ kind: 'class', name: 'Reformer Pilates', duration_min: 50, price: 55, capacity: 6, staff: ['raj'], color: '#2a78d6', photo: 'demo/pilates.jpg',
+  const pilates = await svc({ kind: 'class', name: 'Reformer Pilates', duration_min: 50, price: 55, capacity: 6, staff: ['raj'], color: '#5b7896', photo: 'demo/pilates.jpg',
     description: 'Small-group reformer class for core strength and posture. Grip socks required.' });
-  const hiit = await svc({ kind: 'class', name: 'HIIT Bootcamp', duration_min: 45, price: 30, capacity: 15, max_people: 3, staff: ['marcus'], color: '#e0773f', photo: 'demo/hiit.jpg',
+  const hiit = await svc({ kind: 'class', name: 'HIIT Bootcamp', duration_min: 45, price: 30, capacity: 15, max_people: 3, staff: ['marcus'], color: '#b9784e', photo: 'demo/hiit.jpg',
     description: 'High-energy circuit training. Bring a friend!' });
-  const pt = await svc({ kind: 'appointment', name: 'Personal Training (1-to-1)', duration_min: 60, price: 120, buffer_min: 15, staff: ['marcus', 'aina'], color: '#d0106f', photo: 'demo/training.jpg',
+  const pt = await svc({ kind: 'appointment', name: 'Personal Training (1-to-1)', duration_min: 60, price: 120, buffer_min: 15, staff: ['marcus', 'aina'], color: '#7a4e62', photo: 'demo/training.jpg',
     description: 'A private session with your own coach, planned around your goals.' });
-  const massage = await svc({ kind: 'appointment', name: 'Sports Massage', duration_min: 60, price: 150, buffer_min: 15, staff: ['meiling'], color: '#c2410c', photo: 'demo/massage.jpg',
+  const massage = await svc({ kind: 'appointment', name: 'Sports Massage', duration_min: 60, price: 150, buffer_min: 15, staff: ['meiling'], color: '#a4565b', photo: 'demo/massage.jpg',
     description: 'Deep-tissue massage to ease tight muscles and speed up recovery.' });
-  const intro = await svc({ kind: 'appointment', name: 'Free Intro Consultation', duration_min: 30, price: 0, staff: ['aina', 'marcus'], color: '#0f766e', photo: 'demo/intro.jpg',
+  const intro = await svc({ kind: 'appointment', name: 'Free Intro Consultation', duration_min: 30, price: 0, staff: ['aina', 'marcus'], color: '#4f7a74', photo: 'demo/intro.jpg',
     description: 'Not sure where to start? Chat with a coach for 30 minutes — on us.' });
 
   const start = R.addDays(today, -14);

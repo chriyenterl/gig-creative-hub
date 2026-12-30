@@ -11,7 +11,6 @@ One central place for your marketing media — instead of juggling Google Sheets
 | **Talents** | Scout and track influencers: platforms, followers, **tier** (Nano UGC / Micro KOL…), **type**, **brand**, **languages**, rates, contact, notes — and a clear **decision** status (Prospect → Contacted → Awaiting approval → Approved – go ahead → In production → Delivered, or Not proceeding). Switch between a **table** and a **board** (drag cards between statuses). **Import your list from Notion** or any CSV. |
 | **Upload links** | Give each creator their **own private link**. They see only an upload page — nothing else. You can **disable**, **change** (new address, old one stops working), set an **expiry**, or **delete** each link at any time. |
 | **Print Hub** | A second app — **GIG Print Hub** (sidebar → **Print Hub**) for print orders. Customers fill in your order form through one shared link; staff see **New → Pending → Completed**, open any order for full details and artwork, add internal notes, and print a job sheet. Your bot is notified when a **new order** comes in and when an order is **completed**, so it can message the customer (e.g. “ready for pickup”). |
-| **Booking Hub** | Moved to its own app and repo — **[GIG Booking Hub](https://github.com/chriyenterl/gig-booking-hub)** (sidebar → **Booking Hub** opens it): classes and appointments, like Rezerv, with its own server and sign-ins. |
 | **Socmed Hub** | Sidebar → **Socmed Hub**: an overview of everything scheduled in **Buffer** — **by brand** and **by platform** (Instagram, Facebook, TikTok, YouTube, Threads…), what's coming up day by day, what failed, and what went out this week. Every channel has **Open in Buffer**. Posting and editing stay in Buffer (or your bot). |
 
 ---
@@ -257,13 +256,6 @@ count (iPhone/iPad with alerts on, Android launchers that support it, and comput
 Artwork and voice notes are stored in the **print/** folder of your file storage; orders are in the **print_orders** table.
 The Print Hub works with the Cloudflare or Google setup (or demo mode) — not with the Supabase option.
 
-## Booking Hub (classes and appointments)
-
-The Booking Hub now lives on its own: **https://chriyenterl.github.io/gig-booking-hub/** (code:
-[chriyenterl/gig-booking-hub](https://github.com/chriyenterl/gig-booking-hub)). It has its own server, data and sign-ins —
-owners sign in with their email + password, and the team joins with the Booking Hub's own join link. The sidebar's
-**Booking Hub** link opens it, and old `booking/…` links forward there.
-
 ## Socmed Hub (overview of Buffer)
 
 Schedule your posts in **Buffer** as usual (or let your bot add them to Buffer). The Socmed Hub reads Buffer and shows
@@ -349,7 +341,6 @@ print/sw.js                 Lets new-order pop-ups work on Android phones
 manifest.json, print/manifest.json   Make the apps installable (home-screen icon, full-screen)
 icons/                      App icons
 js/print/*.js               Print Hub screens and rules
-booking/                    Forwards old Booking Hub links to its new site
 cloudflare/worker.js        The Cloudflare server (files in R2, data in D1)
 cloudflare/wrangler.toml    Its settings for the wrangler tool
 cloudflare/tests/           Server tests (run.sh — uses a local copy, never your real data)
